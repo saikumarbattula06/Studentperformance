@@ -5,6 +5,9 @@ import helmet from 'helmet';
 import { env } from './config/env';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 import authRoutes from './routes/auth';
+import adminRoutes from './routes/admin';
+import instructorRoutes from './routes/instructor';
+import studentRoutes from './routes/student';
 
 export function createApp() {
   const app = express();
@@ -25,6 +28,9 @@ export function createApp() {
   });
 
   app.use('/api/auth', authRoutes);
+  app.use('/api/admin', adminRoutes);
+  app.use('/api/instructor', instructorRoutes);
+  app.use('/api/student', studentRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

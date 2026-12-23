@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { after, before, describe, it } from 'node:test';
+import bcrypt from 'bcryptjs';
+import { createApp } from '../src/app';
+import { prisma } from '../src/lib/prisma';
+
+const prefix = 'p2test';
+const pass = 'Password123!';
+
+let server: http.Server;
+let baseUrl: string;
+let adminCookie = '';
+let inst1Cookie = '';
+let inst2Cookie = '';
+let studentCookie = '';
+
+let inst1Id = '';
+let inst2Id = '';
+let studentId = '';
+let course1Id = '';
+let course2Id = '';
+
+async function loginAs(email: string, password = pass) {
+  const res = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  assert.equal(res.status, 200, `Login failed for ${email}`);
+  return (res.headers.get('set-cookie') || '').split(';')[0];
+}
+
+before(async () => {
+  const hash = await bcrypt.hash(pass, 10);
+  await prisma.user.upsert({
+    where: { email: `${prefix}-admin@example.com` },
+    update: { passwordHash: hash, role: 'ADMIN', isActive: true },
+    create: { name: 'P2 Admin', email: `${prefix}-admin@example.com`, passwordHash: hash, role: 'ADMIN' },
+  });
+
+  const app = createApp();
+  await new Promise<void>((resolve) => {
+    server = app.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      if (addr && typeof addr === 'object') baseUrl = `http://127.0.0.1:${addr.port}`;
+      resolve();
+    });
+  });
+
+  adminCookie = await loginAs(`${prefix}-admin@example.com`);
+});
+
+after(async () => {
+  await prisma.course.deleteMany({ where: { code: { startsWith: 'P2TEST' } } });
+  await prisma.user.deleteMany({ where: { email: { startsWith: prefix } } });
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await prisma.$disconnect();
+});
+
+describe('Phase 2: Admin, Course Ownership & Enrollments', () => {
+  it('Admin creates two instructors and a student', async () => {
+    const create = async (name: string, email: string, role: string) => {
+      const res = await fetch(`${baseUrl}/api/admin/users`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ name, email, password: pass, role }),
+      });
+      assert.equal(res.status, 201);
+      return ((await res.json()) as { user: { id: string } }).user.id;
+    };
+
+    inst1Id = await create('Inst One', `${prefix}-inst1@example.com`, 'INSTRUCTOR');
+    inst2Id = await create('Inst Two', `${prefix}-inst2@example.com`, 'INSTRUCTOR');
+    studentId = await create('Stud One', `${prefix}-stud1@example.com`, 'STUDENT');
+
+    inst1Cookie = await loginAs(`${prefix}-inst1@example.com`);
+    inst2Cookie = await loginAs(`${prefix}-inst2@example.com`);
+    studentCookie = await loginAs(`${prefix}-stud1@example.com`);
+  });
+
+  it('Non-admins are forbidden from admin routes', async () => {
+    const r1 = await fetch(`${baseUrl}/api/admin/users`, { headers: { Cookie: studentCookie } });
+    assert.equal(r1.status, 403);
+    const r2 = await fetch(`${baseUrl}/api/admin/courses`, { headers: { Cookie: inst1Cookie } });
+    assert.equal(r2.status, 403);
+  });
+
+  it('Admin creates courses, assigns instructors, and enrolls student in course 1 only', async () => {
+    const c1 = await fetch(`${baseUrl}/api/admin/courses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ code: 'P2TEST1', title: 'Course One', instructorId: inst1Id }),
+    });
+    assert.equal(c1.status, 201);
+    course1Id = ((await c1.json()) as { course: { id: string } }).course.id;
+
+    const c2 = await fetch(`${baseUrl}/api/admin/courses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ code: 'P2TEST2', title: 'Course Two', instructorId: inst2Id }),
+    });
+    assert.equal(c2.status, 201);
+    course2Id = ((await c2.json()) as { course: { id: string } }).course.id;
+
+    const enr = await fetch(`${baseUrl}/api/admin/courses/${course1Id}/enrollments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ studentId }),
+    });
+    assert.equal(enr.status, 201);
+  });
+
+  it('Instructor sees only their course and gets 403 on another instructor course', async () => {
+    const listRes = await fetch(`${baseUrl}/api/instructor/courses`, { headers: { Cookie: inst1Cookie } });
+    assert.equal(listRes.status, 200);
+    const { courses } = (await listRes.json()) as { courses: Array<{ id: string }> };
+    assert.deepEqual(courses.map((c) => c.id), [course1Id]);
+
+    const otherRes = await fetch(`${baseUrl}/api/instructor/courses/${course2Id}`, {
+      headers: { Cookie: inst1Cookie },
+    });
+    assert.equal(otherRes.status, 403);
+  });
+
+  it('Student sees only enrolled course and gets 403 on unenrolled course', async () => {
+    const listRes = await fetch(`${baseUrl}/api/student/courses`, { headers: { Cookie: studentCookie } });
+    assert.equal(listRes.status, 200);
+    const { courses } = (await listRes.json()) as { courses: Array<{ id: string }> };
+    assert.deepEqual(courses.map((c) => c.id), [course1Id]);
+
+    const otherRes = await fetch(`${baseUrl}/api/student/courses/${course2Id}`, {
+      headers: { Cookie: studentCookie },
+    });
+    assert.equal(otherRes.status, 403);
+  });
+
+  it('Deactivated user cannot access /api/auth/me or log in', async () => {
+    const patch = await fetch(`${baseUrl}/api/admin/users/${inst2Id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ isActive: false }),
+    });
+    assert.equal(patch.status, 200);
+
+    const meRes = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: inst2Cookie } });
+    assert.equal(meRes.status, 403);
+
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: `${prefix}-inst2@example.com`, password: pass }),
+    });
+    assert.equal(loginRes.status, 403);
+  });
+});
