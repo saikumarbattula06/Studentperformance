@@ -1,0 +1,260 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum Role {
+  ADMIN
+  INSTRUCTOR
+  STUDENT
+}
+
+enum MaterialType {
+  TEXT
+  LINK
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum QuestionSource {
+  MANUAL
+  AI
+}
+
+enum QuestionStatus {
+  DRAFT
+  APPROVED
+  REJECTED
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  EXPIRED
+}
+
+// ============================================
+// MODELS
+// ============================================
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(STUDENT)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  taughtCourses    Course[]         @relation("InstructorCourses")
+  enrollments      Enrollment[]
+  createdQuestions Question[]       @relation("QuestionAuthor")
+  attempts         Attempt[]
+  recommendations  Recommendation[]
+
+  @@index([role, isActive])
+}
+
+model Course {
+  id           String   @id @default(cuid())
+  code         String   @unique
+  title        String
+  description  String   @default("")
+  instructorId String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  instructor      User?            @relation("InstructorCourses", fields: [instructorId], references: [id], onDelete: SetNull)
+  enrollments     Enrollment[]
+  topics          Topic[]
+  assessments     Assessment[]
+  recommendations Recommendation[]
+
+  @@index([instructorId])
+  @@index([isActive])
+}
+
+model Enrollment {
+  id         String   @id @default(cuid())
+  studentId  String
+  courseId   String
+  enrolledAt DateTime @default(now())
+
+  // Relations
+  student User   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course  Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, courseId])
+  @@index([courseId])
+}
+
+model Topic {
+  id          String   @id @default(cuid())
+  courseId    String
+  title       String
+  description String   @default("")
+  orderIndex  Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  course          Course           @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  materials       Material[]
+  questions       Question[]
+  recommendations Recommendation[]
+
+  @@index([courseId])
+}
+
+model Material {
+  id        String       @id @default(cuid())
+  topicId   String
+  title     String
+  type      MaterialType
+  content   String?
+  url       String?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  // Relations
+  topic Topic @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@index([topicId])
+}
+
+model Question {
+  id           String         @id @default(cuid())
+  topicId      String
+  createdById  String
+  prompt       String
+  options      Json           // String array with exactly 4 options
+  correctIndex Int            // 0, 1, 2, or 3
+  explanation  String         @default("")
+  difficulty   Difficulty     @default(MEDIUM)
+  source       QuestionSource @default(MANUAL)
+  status       QuestionStatus @default(DRAFT)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  // Relations
+  topic               Topic                @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  createdBy           User                 @relation("QuestionAuthor", fields: [createdById], references: [id], onDelete: Restrict)
+  assessmentQuestions AssessmentQuestion[]
+  answers             Answer[]
+
+  @@index([topicId, status])
+  @@index([createdById])
+}
+
+model Assessment {
+  id                String    @id @default(cuid())
+  courseId          String
+  title             String
+  description       String    @default("")
+  durationMinutes   Int
+  passingMarks      Float
+  isPublished       Boolean   @default(false)
+  resultsReleased   Boolean   @default(false)
+  publishedAt       DateTime?
+  resultsReleasedAt DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  // Relations
+  course    Course               @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  questions AssessmentQuestion[]
+  attempts  Attempt[]
+
+  @@index([courseId, isPublished])
+}
+
+model AssessmentQuestion {
+  id           String @id @default(cuid())
+  assessmentId String
+  questionId   String
+  orderIndex   Int    @default(0)
+  marks        Float  @default(1)
+
+  // Relations
+  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  question   Question   @relation(fields: [questionId], references: [id], onDelete: Restrict)
+
+  @@unique([assessmentId, questionId])
+  @@index([assessmentId])
+}
+
+model Attempt {
+  id           String        @id @default(cuid())
+  assessmentId String
+  studentId    String
+  status       AttemptStatus @default(IN_PROGRESS)
+  startedAt    DateTime      @default(now())
+  expiresAt    DateTime
+  submittedAt  DateTime?
+  score        Float?
+  totalMarks   Float?
+  percentage   Float?
+  passed       Boolean?
+
+  // Relations
+  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  student    User       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  answers    Answer[]
+
+  // Enforce one attempt per student per assessment
+  @@unique([assessmentId, studentId])
+  @@index([studentId, status])
+  @@index([assessmentId, status])
+}
+
+model Answer {
+  id            String   @id @default(cuid())
+  attemptId     String
+  questionId    String
+  selectedIndex Int?
+  isCorrect     Boolean?
+  marksAwarded  Float?
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  attempt  Attempt  @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([attemptId, questionId])
+  @@index([questionId])
+}
+
+model Recommendation {
+  id          String   @id @default(cuid())
+  studentId   String
+  courseId    String
+  topicId     String
+  percentage  Float
+  message     String
+  advice      String
+  generatedAt DateTime @default(now())
+
+  // Relations
+  student User   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course  Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  topic   Topic  @relation(fields: [topicId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, topicId])
+  @@index([studentId, courseId])
+}

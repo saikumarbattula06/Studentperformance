@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { after, before, describe, it } from 'node:test';
+import bcrypt from 'bcryptjs';
+import { createApp } from '../src/app';
+import { prisma } from '../src/lib/prisma';
+
+const testEmail = 'phase1-test@example.com';
+const testPassword = 'TestPassword123!';
+
+let server: http.Server;
+let baseUrl: string;
+let cookieHeader = '';
+
+before(async () => {
+  const passwordHash = await bcrypt.hash(testPassword, 10);
+  await prisma.user.upsert({
+    where: { email: testEmail },
+    update: { passwordHash, isActive: true, role: 'STUDENT' },
+    create: {
+      name: 'Phase 1 Test Student',
+      email: testEmail,
+      passwordHash,
+      role: 'STUDENT',
+      isActive: true,
+    },
+  });
+
+  const app = createApp();
+  await new Promise<void>((resolve) => {
+    server = app.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      if (addr && typeof addr === 'object') {
+        baseUrl = `http://127.0.0.1:${addr.port}`;
+      }
+      resolve();
+    });
+  });
+});
+
+after(async () => {
+  await prisma.user.deleteMany({ where: { email: testEmail } });
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await prisma.$disconnect();
+});
+
+describe('Phase 1: Auth & Health', () => {
+  it('GET /api/health returns ok', async () => {
+    const res = await fetch(`${baseUrl}/api/health`);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { status: string };
+    assert.equal(body.status, 'ok');
+  });
+
+  it('GET /api/auth/me rejects unauthenticated requests', async () => {
+    const res = await fetch(`${baseUrl}/api/auth/me`);
+    assert.equal(res.status, 401);
+  });
+
+  it('POST /api/auth/login rejects wrong password', async () => {
+    const res = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: testEmail, password: 'wrong' }),
+    });
+    assert.equal(res.status, 401);
+  });
+
+  it('POST /api/auth/login sets httpOnly cookie and returns user', async () => {
+    const res = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: testEmail, password: testPassword }),
+    });
+    assert.equal(res.status, 200);
+    const setCookie = res.headers.get('set-cookie') || '';
+    assert.match(setCookie, /HttpOnly/i);
+    cookieHeader = setCookie.split(';')[0];
+
+    const body = (await res.json()) as { user: { email: string; role: string } };
+    assert.equal(body.user.email, testEmail);
+    assert.equal(body.user.role, 'STUDENT');
+  });
+
+  it('GET /api/auth/me returns logged-in user with cookie', async () => {
+    const res = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { user: { email: string; role: string } };
+    assert.equal(body.user.email, testEmail);
+    assert.equal(body.user.role, 'STUDENT');
+  });
+
+  it('POST /api/auth/logout clears cookie', async () => {
+    const res = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Cookie: cookieHeader },
+    });
+    assert.equal(res.status, 200);
+    const setCookie = res.headers.get('set-cookie') || '';
+    assert.match(setCookie, /slpa_token=;/);
+  });
+});
