@@ -63,7 +63,7 @@ export default function StudentCoursesPage() {
 
       {loading ? (
         <LoadingState label="Loading your courses..." />
-      ) : courses.length === 0 ? (
+      ) : error && courses.length === 0 ? null : courses.length === 0 ? (
         <EmptyState
           title="No enrolled courses"
           description="You will see courses here once an administrator enrolls you."

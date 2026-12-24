@@ -55,6 +55,8 @@ export default function AdminCoursesPage() {
   const [enrollments, setEnrollments] = useState<EnrollmentRow[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [enrollLoading, setEnrollLoading] = useState(false);
+  const [enrolling, setEnrolling] = useState(false);
+  const [removingStudentId, setRemovingStudentId] = useState<string | null>(null);
   const [enrollError, setEnrollError] = useState<string | null>(null);
 
   const loadLookups = useCallback(async () => {
@@ -97,6 +99,7 @@ export default function AdminCoursesPage() {
   }, [loadCourses]);
 
   const openCreate = () => {
+    loadLookups();
     setEditing(null);
     setForm({ code: '', title: '', description: '', instructorId: '' });
     setFormError(null);
@@ -104,6 +107,7 @@ export default function AdminCoursesPage() {
   };
 
   const openEdit = (c: AdminCourse) => {
+    loadLookups();
     setEditing(c);
     setForm({
       code: c.code,
@@ -155,14 +159,19 @@ export default function AdminCoursesPage() {
     }
   };
 
+  const fetchEnrollments = async (courseId: string) => {
+    const data = await apiFetch<{ enrollments: EnrollmentRow[] }>(`/api/admin/courses/${courseId}/enrollments`);
+    setEnrollments(data.enrollments);
+  };
+
   const openEnrollments = async (c: AdminCourse) => {
+    loadLookups();
     setEnrollCourse(c);
     setEnrollError(null);
     setSelectedStudentId('');
     setEnrollLoading(true);
     try {
-      const data = await apiFetch<{ enrollments: EnrollmentRow[] }>(`/api/admin/courses/${c.id}/enrollments`);
-      setEnrollments(data.enrollments);
+      await fetchEnrollments(c.id);
     } catch (err) {
       setEnrollError(err instanceof ApiError ? err.message : 'Could not load enrollments');
     } finally {
@@ -172,7 +181,8 @@ export default function AdminCoursesPage() {
 
   const handleEnroll = async (e: FormEvent) => {
     e.preventDefault();
-    if (!enrollCourse || !selectedStudentId) return;
+    if (!enrollCourse || !selectedStudentId || enrolling) return;
+    setEnrolling(true);
     setEnrollError(null);
     try {
       await apiFetch(`/api/admin/courses/${enrollCourse.id}/enrollments`, {
@@ -180,22 +190,27 @@ export default function AdminCoursesPage() {
         body: { studentId: selectedStudentId },
       });
       setSelectedStudentId('');
-      await openEnrollments(enrollCourse);
-      await loadCourses();
+      await Promise.all([fetchEnrollments(enrollCourse.id), loadCourses()]);
+      setNotice(`Enrolled student in ${enrollCourse.code}.`);
     } catch (err) {
       setEnrollError(err instanceof ApiError ? err.message : 'Could not enroll student');
+    } finally {
+      setEnrolling(false);
     }
   };
 
   const handleUnenroll = async (studentId: string) => {
-    if (!enrollCourse) return;
+    if (!enrollCourse || removingStudentId) return;
+    setRemovingStudentId(studentId);
     setEnrollError(null);
     try {
       await apiFetch(`/api/admin/courses/${enrollCourse.id}/enrollments/${studentId}`, { method: 'DELETE' });
-      await openEnrollments(enrollCourse);
-      await loadCourses();
+      await Promise.all([fetchEnrollments(enrollCourse.id), loadCourses()]);
+      setNotice(`Removed student from ${enrollCourse.code}.`);
     } catch (err) {
       setEnrollError(err instanceof ApiError ? err.message : 'Could not remove enrollment');
+    } finally {
+      setRemovingStudentId(null);
     }
   };
 
@@ -248,7 +263,7 @@ export default function AdminCoursesPage() {
 
       {loading ? (
         <LoadingState label="Loading courses..." />
-      ) : courses.length === 0 ? (
+      ) : error && courses.length === 0 ? null : courses.length === 0 ? (
         <EmptyState title="No courses found" description="Create your first course or adjust your search filters." />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
@@ -347,6 +362,12 @@ export default function AdminCoursesPage() {
                   className="input"
                 >
                   <option value="">Unassigned</option>
+                  {editing?.instructor &&
+                    !instructors.some((inst) => inst.id === editing.instructor!.id) && (
+                      <option value={editing.instructor.id}>
+                        {editing.instructor.name} ({editing.instructor.email}) — Inactive
+                      </option>
+                    )}
                   {instructors.map((inst) => (
                     <option key={inst.id} value={inst.id}>
                       {inst.name} ({inst.email})
@@ -401,8 +422,8 @@ export default function AdminCoursesPage() {
                   </option>
                 ))}
               </select>
-              <button type="submit" disabled={!selectedStudentId} className="btn-primary shrink-0">
-                Enroll
+              <button type="submit" disabled={!selectedStudentId || enrolling} className="btn-primary shrink-0">
+                {enrolling ? 'Enrolling...' : 'Enroll'}
               </button>
             </form>
 
@@ -421,10 +442,11 @@ export default function AdminCoursesPage() {
                       </div>
                       <button
                         onClick={() => handleUnenroll(en.studentId)}
-                        className="btn-danger px-2.5 py-1 text-xs"
+                        disabled={removingStudentId === en.studentId}
+                        className="btn-danger px-2.5 py-1 text-xs disabled:opacity-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        Remove
+                        {removingStudentId === en.studentId ? 'Removing...' : 'Remove'}
                       </button>
                     </li>
                   ))}

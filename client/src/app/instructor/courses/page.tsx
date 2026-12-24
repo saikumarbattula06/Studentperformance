@@ -63,7 +63,7 @@ export default function InstructorCoursesPage() {
 
       {loading ? (
         <LoadingState label="Loading your courses..." />
-      ) : courses.length === 0 ? (
+      ) : error && courses.length === 0 ? null : courses.length === 0 ? (
         <EmptyState
           title="No assigned courses"
           description="Ask an administrator to assign you to a course."

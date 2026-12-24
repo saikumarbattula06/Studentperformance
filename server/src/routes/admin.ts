@@ -108,6 +108,9 @@ router.patch(
     if (id === req.user!.id && body.isActive === false) {
       throw new AppError(400, 'You cannot deactivate your own admin account', 'SELF_DEACTIVATE');
     }
+    if (id === req.user!.id && body.role && body.role !== 'ADMIN') {
+      throw new AppError(400, 'You cannot remove the admin role from your own account', 'SELF_DEMOTE');
+    }
 
     if (body.email && body.email !== target.email) {
       const taken = await prisma.user.findUnique({ where: { email: body.email } });
@@ -159,6 +162,9 @@ async function validateInstructorId(instructorId: string | null | undefined) {
   const instructor = await prisma.user.findUnique({ where: { id: instructorId } });
   if (!instructor || instructor.role !== 'INSTRUCTOR') {
     throw new AppError(400, 'Selected user is not a valid instructor', 'INVALID_INSTRUCTOR');
+  }
+  if (!instructor.isActive) {
+    throw new AppError(400, 'Cannot assign a deactivated instructor to a course', 'INACTIVE_INSTRUCTOR');
   }
 }
 
@@ -253,7 +259,9 @@ router.patch(
     if (body.isActive !== undefined) data.isActive = body.isActive;
     if (body.instructorId !== undefined) {
       const normalized = body.instructorId || null;
-      await validateInstructorId(normalized);
+      if (normalized !== existing.instructorId) {
+        await validateInstructorId(normalized);
+      }
       data.instructor = normalized ? { connect: { id: normalized } } : { disconnect: true };
     }
 
@@ -303,11 +311,20 @@ router.post(
     if (!student || student.role !== 'STUDENT') {
       throw new AppError(400, 'Selected user is not a student', 'INVALID_STUDENT');
     }
+    if (!student.isActive) {
+      throw new AppError(400, 'Cannot enroll a deactivated student', 'INACTIVE_STUDENT');
+    }
 
-    const enrollment = await prisma.enrollment.upsert({
+    const existingEnrollment = await prisma.enrollment.findUnique({
       where: { studentId_courseId: { studentId, courseId: course.id } },
-      update: {},
-      create: { studentId, courseId: course.id },
+      select: { id: true },
+    });
+    if (existingEnrollment) {
+      throw new AppError(409, 'Student is already enrolled in this course', 'ALREADY_ENROLLED');
+    }
+
+    const enrollment = await prisma.enrollment.create({
+      data: { studentId, courseId: course.id },
       include: {
         student: { select: { id: true, name: true, email: true, isActive: true } },
       },

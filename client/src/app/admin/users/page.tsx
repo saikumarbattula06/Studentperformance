@@ -1,7 +1,8 @@
 'use client';
 
-import { Pencil, Plus, Search, UserCheck, UserX, X } from 'lucide-react';
+import { Eye, EyeOff, Pencil, Plus, Search, UserCheck, UserX, X } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { useAuth } from '@/components/AuthProvider';
 import { Badge } from '@/components/Badge';
 import { EmptyState, ErrorState, LoadingState, NoticeBanner } from '@/components/States';
 import { apiFetch, ApiError } from '@/lib/api';
@@ -18,6 +19,7 @@ interface AdminUser {
 }
 
 export default function AdminUsersPage() {
+  const { user: currentUser } = useAuth();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -30,6 +32,7 @@ export default function AdminUsersPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<AdminUser | null>(null);
   const [form, setForm] = useState({ name: '', email: '', password: '', role: 'STUDENT' as Role });
+  const [showPassword, setShowPassword] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -58,6 +61,7 @@ export default function AdminUsersPage() {
   const openCreate = () => {
     setEditing(null);
     setForm({ name: '', email: '', password: '', role: 'STUDENT' });
+    setShowPassword(false);
     setFormError(null);
     setModalOpen(true);
   };
@@ -65,6 +69,7 @@ export default function AdminUsersPage() {
   const openEdit = (u: AdminUser) => {
     setEditing(u);
     setForm({ name: u.name, email: u.email, password: '', role: u.role });
+    setShowPassword(false);
     setFormError(null);
     setModalOpen(true);
   };
@@ -164,7 +169,7 @@ export default function AdminUsersPage() {
 
       {loading ? (
         <LoadingState label="Loading users..." />
-      ) : users.length === 0 ? (
+      ) : error && users.length === 0 ? null : users.length === 0 ? (
         <EmptyState title="No users found" description="Try adjusting your filters or create a new user." />
       ) : (
         <div className="card overflow-x-auto">
@@ -206,9 +211,11 @@ export default function AdminUsersPage() {
                       </button>
                       <button
                         onClick={() => toggleStatus(u)}
+                        disabled={u.id === currentUser?.id && u.isActive}
+                        title={u.id === currentUser?.id ? 'You cannot deactivate your own account' : undefined}
                         className={
                           u.isActive
-                            ? 'btn-danger px-2.5 py-1.5 text-xs'
+                            ? 'btn-danger px-2.5 py-1.5 text-xs disabled:opacity-50'
                             : 'btn-secondary px-2.5 py-1.5 text-xs text-emerald-700'
                         }
                       >
@@ -262,8 +269,9 @@ export default function AdminUsersPage() {
                 <label className="label">Role</label>
                 <select
                   value={form.role}
+                  disabled={editing?.id === currentUser?.id}
                   onChange={(e) => setForm({ ...form, role: e.target.value as Role })}
-                  className="input"
+                  className="input disabled:opacity-60"
                 >
                   <option value="STUDENT">Student</option>
                   <option value="INSTRUCTOR">Instructor</option>
@@ -272,15 +280,26 @@ export default function AdminUsersPage() {
               </div>
               <div>
                 <label className="label">{editing ? 'New Password (optional)' : 'Password'}</label>
-                <input
-                  type="password"
-                  required={!editing}
-                  minLength={6}
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  placeholder={editing ? 'Leave blank to keep current password' : 'Minimum 6 characters'}
-                  className="input"
-                />
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required={!editing}
+                    minLength={6}
+                    value={form.password}
+                    onChange={(e) => setForm({ ...form, password: e.target.value })}
+                    placeholder={editing ? 'Leave blank to keep current password' : 'Minimum 6 characters'}
+                    className="input pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-slate-600 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setModalOpen(false)} className="btn-secondary">

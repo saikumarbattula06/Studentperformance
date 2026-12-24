@@ -2,7 +2,7 @@ import { Role } from '@prisma/client';
 import { NextFunction, Request, Response } from 'express';
 import { env } from '../config/env';
 import { AppError } from '../lib/errors';
-import { verifyToken } from '../lib/jwt';
+import { clearAuthCookie, verifyToken } from '../lib/jwt';
 import { prisma } from '../lib/prisma';
 
 export interface AuthUser {
@@ -21,7 +21,7 @@ declare global {
   }
 }
 
-export async function requireAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
+export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const token = req.cookies?.[env.COOKIE_NAME];
     if (!token || typeof token !== 'string') {
@@ -47,9 +47,11 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     });
 
     if (!user) {
+      clearAuthCookie(res);
       throw new AppError(401, 'User no longer exists', 'UNAUTHORIZED');
     }
     if (!user.isActive) {
+      clearAuthCookie(res);
       throw new AppError(403, 'Your account has been deactivated', 'ACCOUNT_DISABLED');
     }
 

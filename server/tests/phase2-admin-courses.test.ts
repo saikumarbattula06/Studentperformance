@@ -32,6 +32,9 @@ async function loginAs(email: string, password = pass) {
 }
 
 before(async () => {
+  await prisma.course.deleteMany({ where: { code: { startsWith: 'P2TEST' } } });
+  await prisma.user.deleteMany({ where: { email: { startsWith: prefix } } });
+
   const hash = await bcrypt.hash(pass, 10);
   await prisma.user.upsert({
     where: { email: `${prefix}-admin@example.com` },
@@ -109,6 +112,72 @@ describe('Phase 2: Admin, Course Ownership & Enrollments', () => {
       body: JSON.stringify({ studentId }),
     });
     assert.equal(enr.status, 201);
+
+    // Duplicate enrollment rejected with 409
+    const dup = await fetch(`${baseUrl}/api/admin/courses/${course1Id}/enrollments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ studentId }),
+    });
+    assert.equal(dup.status, 409);
+
+    // Non-student cannot be enrolled; non-instructor cannot be assigned
+    const badEnr = await fetch(`${baseUrl}/api/admin/courses/${course1Id}/enrollments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ studentId: inst1Id }),
+    });
+    assert.equal(badEnr.status, 400);
+
+    const badInst = await fetch(`${baseUrl}/api/admin/courses/${course1Id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ instructorId: studentId }),
+    });
+    assert.equal(badInst.status, 400);
+  });
+
+  it('Admin can search/filter/edit users and edit courses', async () => {
+    const searchRes = await fetch(`${baseUrl}/api/admin/users?role=INSTRUCTOR&status=active&search=Inst%20One`, {
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(searchRes.status, 200);
+    const { users } = (await searchRes.json()) as { users: Array<{ id: string }> };
+    assert.deepEqual(users.map((u) => u.id), [inst1Id]);
+
+    const editUserRes = await fetch(`${baseUrl}/api/admin/users/${studentId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ name: 'Stud One Updated' }),
+    });
+    assert.equal(editUserRes.status, 200);
+    const editedUser = (await editUserRes.json()) as { user: { name: string } };
+    assert.equal(editedUser.user.name, 'Stud One Updated');
+
+    const editCourseRes = await fetch(`${baseUrl}/api/admin/courses/${course1Id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ title: 'Course One Updated' }),
+    });
+    assert.equal(editCourseRes.status, 200);
+    const editedCourse = (await editCourseRes.json()) as { course: { title: string } };
+    assert.equal(editedCourse.course.title, 'Course One Updated');
+
+    // Admin cannot deactivate or demote themselves
+    const meRes = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: adminCookie } });
+    const myId = ((await meRes.json()) as { user: { id: string } }).user.id;
+    const selfDeact = await fetch(`${baseUrl}/api/admin/users/${myId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ isActive: false }),
+    });
+    assert.equal(selfDeact.status, 400);
+    const selfDemote = await fetch(`${baseUrl}/api/admin/users/${myId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ role: 'STUDENT' }),
+    });
+    assert.equal(selfDemote.status, 400);
   });
 
   it('Instructor sees only their course and gets 403 on another instructor course', async () => {
@@ -135,7 +204,7 @@ describe('Phase 2: Admin, Course Ownership & Enrollments', () => {
     assert.equal(otherRes.status, 403);
   });
 
-  it('Deactivated user cannot access /api/auth/me or log in', async () => {
+  it('Deactivated user cannot access /api/auth/me or log in, and cookie is cleared', async () => {
     const patch = await fetch(`${baseUrl}/api/admin/users/${inst2Id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
@@ -145,6 +214,7 @@ describe('Phase 2: Admin, Course Ownership & Enrollments', () => {
 
     const meRes = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: inst2Cookie } });
     assert.equal(meRes.status, 403);
+    assert.match(meRes.headers.get('set-cookie') || '', /slpa_token=;/);
 
     const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',
@@ -152,5 +222,34 @@ describe('Phase 2: Admin, Course Ownership & Enrollments', () => {
       body: JSON.stringify({ email: `${prefix}-inst2@example.com`, password: pass }),
     });
     assert.equal(loginRes.status, 403);
+
+    // Deactivated instructor cannot be newly assigned to a course
+    const assignDeact = await fetch(`${baseUrl}/api/admin/courses/${course1Id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ instructorId: inst2Id }),
+    });
+    assert.equal(assignDeact.status, 400);
+
+    // Existing deactivated instructor on course2 can still be kept unchanged when editing title
+    const keepDeact = await fetch(`${baseUrl}/api/admin/courses/${course2Id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ title: 'Course Two Edited', instructorId: inst2Id }),
+    });
+    assert.equal(keepDeact.status, 200);
+  });
+
+  it('Removing enrollment revokes student access immediately', async () => {
+    const del = await fetch(`${baseUrl}/api/admin/courses/${course1Id}/enrollments/${studentId}`, {
+      method: 'DELETE',
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(del.status, 200);
+
+    const afterRes = await fetch(`${baseUrl}/api/student/courses/${course1Id}`, {
+      headers: { Cookie: studentCookie },
+    });
+    assert.equal(afterRes.status, 403);
   });
 });

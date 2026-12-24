@@ -16,6 +16,9 @@ export async function assertStudentEnrolled(courseId: string, studentId: string)
   if (!enrollment) {
     throw new AppError(403, 'You are not enrolled in this course', 'FORBIDDEN');
   }
+  if (!enrollment.course.isActive) {
+    throw new AppError(404, 'This course is currently inactive', 'NOT_FOUND');
+  }
   return enrollment;
 }
 
