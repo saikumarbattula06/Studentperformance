@@ -60,13 +60,28 @@ model User {
   updatedAt    DateTime @updatedAt
 
   // Relations
-  taughtCourses    Course[]         @relation("InstructorCourses")
-  enrollments      Enrollment[]
-  createdQuestions Question[]       @relation("QuestionAuthor")
-  attempts         Attempt[]
-  recommendations  Recommendation[]
+  taughtCourses       Course[]             @relation("InstructorCourses")
+  enrollments         Enrollment[]
+  createdQuestions    Question[]           @relation("QuestionAuthor")
+  attempts            Attempt[]
+  recommendations     Recommendation[]
+  passwordResetTokens PasswordResetToken[]
 
   @@index([role, isActive])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
 }
 
 model Course {

@@ -18,7 +18,7 @@ export const generatedQuestionSchema = z.object({
 });
 
 export const generatedQuestionsPayloadSchema = z.object({
-  questions: z.array(generatedQuestionSchema).min(1, 'AI returned no questions').max(15),
+  questions: z.array(generatedQuestionSchema).min(1, 'AI returned no questions').max(10, 'Maximum 10 questions allowed'),
 });
 
 export type ValidatedAiQuestion = z.infer<typeof generatedQuestionSchema>;
@@ -134,10 +134,13 @@ export async function generateMcqsWithAi(input: GenerateMcqInput): Promise<Valid
 
   if (env.AI_PROVIDER === 'gemini') {
     const model = encodeURIComponent(env.AI_MODEL || 'gemini-2.0-flash');
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(env.AI_API_KEY)}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
     const res = await fetchWithTimeout(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': env.AI_API_KEY,
+      },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
@@ -161,7 +164,11 @@ export async function generateMcqsWithAi(input: GenerateMcqInput): Promise<Valid
     };
     rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
   } else {
-    const baseUrl = (env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+    const defaultBaseUrl =
+      env.AI_PROVIDER === 'groq' ? 'https://api.groq.com/openai/v1' : 'https://api.openai.com/v1';
+    const defaultModel =
+      env.AI_PROVIDER === 'groq' ? 'llama-3.3-70b-versatile' : 'gpt-4o-mini';
+    const baseUrl = (env.AI_BASE_URL || defaultBaseUrl).replace(/\/+$/, '');
     const res = await fetchWithTimeout(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
@@ -169,7 +176,7 @@ export async function generateMcqsWithAi(input: GenerateMcqInput): Promise<Valid
         Authorization: `Bearer ${env.AI_API_KEY}`,
       },
       body: JSON.stringify({
-        model: env.AI_MODEL || 'llama-3.1-8b-instant',
+        model: env.AI_MODEL || defaultModel,
         messages: [{ role: 'user', content: prompt }],
         temperature: 0.4,
         response_format: { type: 'json_object' },
@@ -195,5 +202,5 @@ export async function generateMcqsWithAi(input: GenerateMcqInput): Promise<Valid
     throw new AppError(502, 'AI returned an empty response. Please try again.', 'AI_EMPTY_RESPONSE');
   }
 
-  return validateAiQuestionsJson(rawText, input.difficulty);
+  return validateAiQuestionsJson(rawText, input.difficulty).slice(0, Math.min(input.count, 10));
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, ExternalLink, FileText, Plus, Trash2 } from 'lucide-react';
+import { BookOpen, ExternalLink, FileText, Pencil, Plus, Trash2 } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 import { Badge } from '@/components/Badge';
 import { EmptyState, NoticeBanner } from '@/components/States';
@@ -37,7 +37,12 @@ export function TopicsMaterialsTab({
   const [topicForm, setTopicForm] = useState({ title: '', description: '' });
   const [addingTopic, setAddingTopic] = useState(false);
 
+  const [editingTopicId, setEditingTopicId] = useState<string | null>(null);
+  const [editTopicForm, setEditTopicForm] = useState({ title: '', description: '' });
+  const [savingTopicEdit, setSavingTopicEdit] = useState(false);
+
   const [materialTopicId, setMaterialTopicId] = useState<string | null>(null);
+  const [editingMaterialId, setEditingMaterialId] = useState<string | null>(null);
   const [matForm, setMatForm] = useState({
     title: '',
     type: 'TEXT' as MaterialType,
@@ -70,6 +75,29 @@ export function TopicsMaterialsTab({
     }
   };
 
+  const handleUpdateTopic = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editingTopicId) return;
+    setSavingTopicEdit(true);
+    setMessage(null);
+    try {
+      await apiFetch(`/api/instructor/topics/${editingTopicId}`, {
+        method: 'PATCH',
+        body: {
+          title: editTopicForm.title.trim(),
+          description: editTopicForm.description.trim(),
+        },
+      });
+      setEditingTopicId(null);
+      setMessage({ tone: 'success', text: 'Topic updated.' });
+      await onChanged();
+    } catch (err) {
+      setMessage({ tone: 'error', text: err instanceof ApiError ? err.message : 'Failed to update topic' });
+    } finally {
+      setSavingTopicEdit(false);
+    }
+  };
+
   const handleDeleteTopic = async (topicId: string, title: string) => {
     if (!confirm(`Delete topic "${title}" and its materials/questions?`)) return;
     setMessage(null);
@@ -82,27 +110,40 @@ export function TopicsMaterialsTab({
     }
   };
 
-  const handleAddMaterial = async (e: FormEvent) => {
+  const handleSaveMaterial = async (e: FormEvent) => {
     e.preventDefault();
     if (!materialTopicId) return;
     setSavingMat(true);
     setMessage(null);
     try {
-      await apiFetch(`/api/instructor/topics/${materialTopicId}/materials`, {
-        method: 'POST',
-        body: {
-          title: matForm.title.trim(),
-          type: matForm.type,
-          content: matForm.type === 'TEXT' ? matForm.content.trim() : null,
-          url: matForm.type === 'LINK' ? matForm.url.trim() : null,
-        },
-      });
+      const payload = {
+        title: matForm.title.trim(),
+        type: matForm.type,
+        content: matForm.type === 'TEXT' ? matForm.content.trim() : null,
+        url: matForm.type === 'LINK' ? matForm.url.trim() : null,
+      };
+      if (editingMaterialId) {
+        await apiFetch(`/api/instructor/materials/${editingMaterialId}`, {
+          method: 'PATCH',
+          body: payload,
+        });
+        setMessage({ tone: 'success', text: 'Material updated.' });
+      } else {
+        await apiFetch(`/api/instructor/topics/${materialTopicId}/materials`, {
+          method: 'POST',
+          body: payload,
+        });
+        setMessage({ tone: 'success', text: 'Material added.' });
+      }
       setMatForm({ title: '', type: 'TEXT', content: '', url: '' });
       setMaterialTopicId(null);
-      setMessage({ tone: 'success', text: 'Material added.' });
+      setEditingMaterialId(null);
       await onChanged();
     } catch (err) {
-      setMessage({ tone: 'error', text: err instanceof ApiError ? err.message : 'Failed to add material' });
+      setMessage({
+        tone: 'error',
+        text: err instanceof ApiError ? err.message : editingMaterialId ? 'Failed to update material' : 'Failed to add material',
+      });
     } finally {
       setSavingMat(false);
     }
@@ -168,16 +209,27 @@ export function TopicsMaterialsTab({
                     <p className="mt-1 text-sm text-slate-600">{topic.description}</p>
                   )}
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <button
                     onClick={() => {
-                      setMaterialTopicId(materialTopicId === topic.id ? null : topic.id);
+                      setEditingMaterialId(null);
+                      setMaterialTopicId(materialTopicId === topic.id && !editingMaterialId ? null : topic.id);
                       setMatForm({ title: '', type: 'TEXT', content: '', url: '' });
                     }}
                     className="btn-secondary px-3 py-1.5 text-xs"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Add Material
+                  </button>
+                  <button
+                    onClick={() => {
+                      setEditingTopicId(editingTopicId === topic.id ? null : topic.id);
+                      setEditTopicForm({ title: topic.title, description: topic.description });
+                    }}
+                    className="btn-secondary px-2.5 py-1.5 text-xs"
+                    aria-label="Edit topic"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
                   </button>
                   <button
                     onClick={() => handleDeleteTopic(topic.id, topic.title)}
@@ -189,9 +241,40 @@ export function TopicsMaterialsTab({
                 </div>
               </div>
 
+              {editingTopicId === topic.id && (
+                <form
+                  onSubmit={handleUpdateTopic}
+                  className="mt-4 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4"
+                >
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <input
+                      required
+                      value={editTopicForm.title}
+                      onChange={(e) => setEditTopicForm({ ...editTopicForm, title: e.target.value })}
+                      placeholder="Topic title"
+                      className="input"
+                    />
+                    <input
+                      value={editTopicForm.description}
+                      onChange={(e) => setEditTopicForm({ ...editTopicForm, description: e.target.value })}
+                      placeholder="Short description (optional)"
+                      className="input"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button type="button" onClick={() => setEditingTopicId(null)} className="btn-secondary text-xs">
+                      Cancel
+                    </button>
+                    <button type="submit" disabled={savingTopicEdit} className="btn-primary text-xs">
+                      {savingTopicEdit ? 'Saving...' : 'Save Topic'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
               {materialTopicId === topic.id && (
                 <form
-                  onSubmit={handleAddMaterial}
+                  onSubmit={handleSaveMaterial}
                   className="mt-4 space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4"
                 >
                   <div className="grid gap-3 sm:grid-cols-3">
@@ -237,13 +320,16 @@ export function TopicsMaterialsTab({
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
-                      onClick={() => setMaterialTopicId(null)}
+                      onClick={() => {
+                        setMaterialTopicId(null);
+                        setEditingMaterialId(null);
+                      }}
                       className="btn-secondary text-xs"
                     >
                       Cancel
                     </button>
                     <button type="submit" disabled={savingMat} className="btn-primary text-xs">
-                      {savingMat ? 'Saving...' : 'Save Material'}
+                      {savingMat ? 'Saving...' : editingMaterialId ? 'Update Material' : 'Save Material'}
                     </button>
                   </div>
                 </form>
@@ -282,13 +368,31 @@ export function TopicsMaterialsTab({
                           </a>
                         )}
                       </div>
-                      <button
-                        onClick={() => handleDeleteMaterial(m.id)}
-                        className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                        aria-label="Delete material"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex shrink-0 gap-1">
+                        <button
+                          onClick={() => {
+                            setMaterialTopicId(topic.id);
+                            setEditingMaterialId(m.id);
+                            setMatForm({
+                              title: m.title,
+                              type: m.type,
+                              content: m.content || '',
+                              url: m.url || '',
+                            });
+                          }}
+                          className="rounded p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700"
+                          aria-label="Edit material"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteMaterial(m.id)}
+                          className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                          aria-label="Delete material"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </li>
                   ))}
                 </ul>

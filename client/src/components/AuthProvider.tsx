@@ -8,6 +8,7 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   refreshUser: () => Promise<User | null>;
+  signup: (name: string, email: string, password: string) => Promise<User>;
   login: (email: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
 }
@@ -39,6 +40,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshUser();
   }, [refreshUser]);
 
+  const signup = useCallback(async (name: string, email: string, password: string): Promise<User> => {
+    const data = await apiFetch<{ user: User }>('/api/auth/signup', {
+      method: 'POST',
+      body: { name, email, password },
+    });
+    setUser(data.user);
+    return data.user;
+  }, []);
+
   const login = useCallback(async (email: string, password: string): Promise<User> => {
     const data = await apiFetch<{ user: User }>('/api/auth/login', {
       method: 'POST',
@@ -54,7 +64,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, refreshUser, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, refreshUser, signup, login, logout }}>
       {children}
     </AuthContext.Provider>
   );
