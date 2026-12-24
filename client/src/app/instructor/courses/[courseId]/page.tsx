@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { Badge } from '@/components/Badge';
+import { AssessmentsTab } from '@/components/instructor/AssessmentsTab';
 import { QuestionBankTab } from '@/components/instructor/QuestionBankTab';
 import { TopicsMaterialsTab, type TopicItem } from '@/components/instructor/TopicsMaterialsTab';
 import { ErrorState, LoadingState } from '@/components/States';
@@ -40,7 +41,7 @@ export default function InstructorCourseDetailPage() {
   const [course, setCourse] = useState<CourseDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'topics' | 'questions' | 'students'>('topics');
+  const [tab, setTab] = useState<'topics' | 'questions' | 'assessments' | 'students'>('topics');
 
   const load = useCallback(async () => {
     setError(null);
@@ -82,6 +83,7 @@ export default function InstructorCourseDetailPage() {
         {[
           { id: 'topics', label: `Topics & Materials (${course.topics.length})` },
           { id: 'questions', label: 'Question Bank & AI' },
+          { id: 'assessments', label: `Assessments (${course.assessments.length})` },
           { id: 'students', label: `Enrolled Students (${course.enrollments.length})` },
         ].map((t) => (
           <button
@@ -103,6 +105,9 @@ export default function InstructorCourseDetailPage() {
       )}
       {tab === 'questions' && (
         <QuestionBankTab courseId={course.id} topics={course.topics} onChanged={load} />
+      )}
+      {tab === 'assessments' && (
+        <AssessmentsTab courseId={course.id} assessments={course.assessments} onChanged={load} />
       )}
       {tab === 'students' && (
         <div className="card p-5">

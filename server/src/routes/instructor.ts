@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { generateMcqsWithAi } from '../lib/ai';
 import { asyncHandler } from '../lib/asyncHandler';
 import { AppError } from '../lib/errors';
+import { finalizeIfExpired } from '../lib/grading';
 import { prisma } from '../lib/prisma';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { validateBody } from '../middleware/validate';
@@ -486,6 +487,271 @@ router.delete(
     }
     await prisma.question.delete({ where: { id: existing.id } });
     res.json({ ok: true });
+  })
+);
+
+// ============================================
+// ASSESSMENTS
+// ============================================
+
+async function assertInstructorOwnsAssessment(assessmentId: string, instructorId: string) {
+  const assessment = await prisma.assessment.findUnique({
+    where: { id: assessmentId },
+    include: {
+      course: true,
+      questions: {
+        orderBy: [{ orderIndex: 'asc' }, { id: 'asc' }],
+        include: {
+          question: {
+            include: { topic: { select: { id: true, title: true } } },
+          },
+        },
+      },
+      _count: { select: { attempts: true } },
+    },
+  });
+  if (!assessment) throw new AppError(404, 'Assessment not found', 'NOT_FOUND');
+  if (assessment.course.instructorId !== instructorId) {
+    throw new AppError(403, 'You do not have access to this assessment', 'FORBIDDEN');
+  }
+  return assessment;
+}
+
+const createAssessmentSchema = z.object({
+  title: z.string().trim().min(3, 'Title must be at least 3 characters').max(150),
+  description: z.string().trim().max(1000).default(''),
+  durationMinutes: z.coerce.number().int().min(1, 'Duration must be at least 1 minute').max(300),
+  passingMarks: z.coerce.number().min(0, 'Passing marks cannot be negative').max(10000),
+});
+
+const updateAssessmentSchema = createAssessmentSchema.partial();
+
+const addAssessmentQuestionSchema = z.object({
+  questionId: z.string().trim().min(1, 'Select a question'),
+  marks: z.coerce.number().positive('Marks must be greater than 0').max(1000).default(1),
+  orderIndex: z.coerce.number().int().min(0).optional(),
+});
+
+function formatAssessmentDetail(a: Awaited<ReturnType<typeof assertInstructorOwnsAssessment>>) {
+  const totalMarks = a.questions.reduce((sum, aq) => sum + aq.marks, 0);
+  return {
+    id: a.id,
+    courseId: a.courseId,
+    title: a.title,
+    description: a.description,
+    durationMinutes: a.durationMinutes,
+    passingMarks: a.passingMarks,
+    totalMarks,
+    isPublished: a.isPublished,
+    resultsReleased: a.resultsReleased,
+    publishedAt: a.publishedAt,
+    resultsReleasedAt: a.resultsReleasedAt,
+    createdAt: a.createdAt,
+    _count: { questions: a.questions.length, attempts: a._count.attempts },
+    questions: a.questions.map((aq) => ({
+      id: aq.id,
+      questionId: aq.questionId,
+      orderIndex: aq.orderIndex,
+      marks: aq.marks,
+      question: {
+        id: aq.question.id,
+        prompt: aq.question.prompt,
+        options: aq.question.options,
+        correctIndex: aq.question.correctIndex,
+        difficulty: aq.question.difficulty,
+        status: aq.question.status,
+        topic: aq.question.topic,
+      },
+    })),
+  };
+}
+
+router.post(
+  '/courses/:courseId/assessments',
+  validateBody(createAssessmentSchema),
+  asyncHandler(async (req, res) => {
+    const course = await assertInstructorOwnsCourse(req.params.courseId, req.user!.id);
+    const body = req.body as z.infer<typeof createAssessmentSchema>;
+
+    const created = await prisma.assessment.create({
+      data: {
+        courseId: course.id,
+        title: body.title,
+        description: body.description,
+        durationMinutes: body.durationMinutes,
+        passingMarks: body.passingMarks,
+      },
+    });
+
+    const assessment = await assertInstructorOwnsAssessment(created.id, req.user!.id);
+    res.status(201).json({ assessment: formatAssessmentDetail(assessment) });
+  })
+);
+
+router.get(
+  '/assessments/:assessmentId',
+  asyncHandler(async (req, res) => {
+    const assessment = await assertInstructorOwnsAssessment(req.params.assessmentId, req.user!.id);
+    res.json({ assessment: formatAssessmentDetail(assessment) });
+  })
+);
+
+router.patch(
+  '/assessments/:assessmentId',
+  validateBody(updateAssessmentSchema),
+  asyncHandler(async (req, res) => {
+    const existing = await assertInstructorOwnsAssessment(req.params.assessmentId, req.user!.id);
+    if (existing.isPublished) {
+      throw new AppError(409, 'Published assessments are locked and cannot be edited.', 'ASSESSMENT_LOCKED');
+    }
+
+    const body = req.body as z.infer<typeof updateAssessmentSchema>;
+    await prisma.assessment.update({
+      where: { id: existing.id },
+      data: {
+        ...(body.title !== undefined ? { title: body.title } : {}),
+        ...(body.description !== undefined ? { description: body.description } : {}),
+        ...(body.durationMinutes !== undefined ? { durationMinutes: body.durationMinutes } : {}),
+        ...(body.passingMarks !== undefined ? { passingMarks: body.passingMarks } : {}),
+      },
+    });
+
+    const updated = await assertInstructorOwnsAssessment(existing.id, req.user!.id);
+    res.json({ assessment: formatAssessmentDetail(updated) });
+  })
+);
+
+router.post(
+  '/assessments/:assessmentId/questions',
+  validateBody(addAssessmentQuestionSchema),
+  asyncHandler(async (req, res) => {
+    const existing = await assertInstructorOwnsAssessment(req.params.assessmentId, req.user!.id);
+    if (existing.isPublished) {
+      throw new AppError(409, 'Cannot add questions to a published assessment.', 'ASSESSMENT_LOCKED');
+    }
+
+    const body = req.body as z.infer<typeof addAssessmentQuestionSchema>;
+    const question = await prisma.question.findUnique({
+      where: { id: body.questionId },
+      include: { topic: { select: { courseId: true } } },
+    });
+
+    if (!question || question.topic.courseId !== existing.courseId) {
+      throw new AppError(404, 'Question not found in this course', 'NOT_FOUND');
+    }
+    if (question.status !== 'APPROVED') {
+      throw new AppError(400, 'Only APPROVED questions can be added to assessments', 'QUESTION_NOT_APPROVED');
+    }
+
+    const alreadyAdded = await prisma.assessmentQuestion.findUnique({
+      where: {
+        assessmentId_questionId: {
+          assessmentId: existing.id,
+          questionId: question.id,
+        },
+      },
+    });
+    if (alreadyAdded) {
+      throw new AppError(409, 'This question is already in the assessment', 'DUPLICATE_QUESTION');
+    }
+
+    await prisma.assessmentQuestion.create({
+      data: {
+        assessmentId: existing.id,
+        questionId: question.id,
+        marks: body.marks,
+        orderIndex: body.orderIndex ?? existing.questions.length,
+      },
+    });
+
+    const updated = await assertInstructorOwnsAssessment(existing.id, req.user!.id);
+    res.status(201).json({ assessment: formatAssessmentDetail(updated) });
+  })
+);
+
+router.delete(
+  '/assessments/:assessmentId/questions/:questionId',
+  asyncHandler(async (req, res) => {
+    const existing = await assertInstructorOwnsAssessment(req.params.assessmentId, req.user!.id);
+    if (existing.isPublished) {
+      throw new AppError(409, 'Cannot remove questions from a published assessment.', 'ASSESSMENT_LOCKED');
+    }
+
+    const deleted = await prisma.assessmentQuestion.deleteMany({
+      where: {
+        assessmentId: existing.id,
+        questionId: req.params.questionId,
+      },
+    });
+    if (deleted.count === 0) {
+      throw new AppError(404, 'Question is not part of this assessment', 'NOT_FOUND');
+    }
+
+    const updated = await assertInstructorOwnsAssessment(existing.id, req.user!.id);
+    res.json({ assessment: formatAssessmentDetail(updated) });
+  })
+);
+
+router.post(
+  '/assessments/:assessmentId/publish',
+  asyncHandler(async (req, res) => {
+    const existing = await assertInstructorOwnsAssessment(req.params.assessmentId, req.user!.id);
+    if (existing.isPublished) {
+      throw new AppError(409, 'Assessment is already published.', 'ALREADY_PUBLISHED');
+    }
+    if (existing.questions.length === 0) {
+      throw new AppError(400, 'Add at least one approved question before publishing.', 'NO_QUESTIONS');
+    }
+    const unapproved = existing.questions.find((aq) => aq.question.status !== 'APPROVED');
+    if (unapproved) {
+      throw new AppError(400, 'All questions must be APPROVED before publishing.', 'QUESTION_NOT_APPROVED');
+    }
+    const totalMarks = existing.questions.reduce((sum, aq) => sum + aq.marks, 0);
+    if (existing.passingMarks > totalMarks) {
+      throw new AppError(
+        400,
+        `Passing marks (${existing.passingMarks}) cannot exceed total marks (${totalMarks}).`,
+        'INVALID_PASSING_MARKS'
+      );
+    }
+
+    await prisma.assessment.update({
+      where: { id: existing.id },
+      data: { isPublished: true, publishedAt: new Date() },
+    });
+
+    const updated = await assertInstructorOwnsAssessment(existing.id, req.user!.id);
+    res.json({ assessment: formatAssessmentDetail(updated) });
+  })
+);
+
+router.post(
+  '/assessments/:assessmentId/release-results',
+  asyncHandler(async (req, res) => {
+    const existing = await assertInstructorOwnsAssessment(req.params.assessmentId, req.user!.id);
+    if (!existing.isPublished) {
+      throw new AppError(400, 'Publish the assessment before releasing results.', 'NOT_PUBLISHED');
+    }
+
+    // Finalize any expired in-progress attempts before releasing results.
+    const inProgress = await prisma.attempt.findMany({
+      where: { assessmentId: existing.id, status: 'IN_PROGRESS' },
+      select: { id: true },
+    });
+    for (const att of inProgress) {
+      await finalizeIfExpired(att.id);
+    }
+
+    await prisma.assessment.update({
+      where: { id: existing.id },
+      data: {
+        resultsReleased: true,
+        resultsReleasedAt: existing.resultsReleasedAt ?? new Date(),
+      },
+    });
+
+    const updated = await assertInstructorOwnsAssessment(existing.id, req.user!.id);
+    res.json({ assessment: formatAssessmentDetail(updated) });
   })
 );
 
