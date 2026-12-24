@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
+import { getStudentDashboard } from '../lib/analytics';
 import { asyncHandler } from '../lib/asyncHandler';
 import { AppError } from '../lib/errors';
 import { finalizeAttempt, finalizeIfExpired } from '../lib/grading';
@@ -25,6 +26,14 @@ export async function assertStudentEnrolled(courseId: string, studentId: string)
   }
   return enrollment;
 }
+
+router.get(
+  '/dashboard',
+  asyncHandler(async (req, res) => {
+    const dashboard = await getStudentDashboard(req.user!.id);
+    res.json(dashboard);
+  })
+);
 
 router.get(
   '/courses',

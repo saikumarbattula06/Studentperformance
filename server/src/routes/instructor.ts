@@ -2,6 +2,7 @@ import { Difficulty, Prisma, QuestionStatus } from '@prisma/client';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
+import { getInstructorDashboard } from '../lib/analytics';
 import { generateMcqsWithAi } from '../lib/ai';
 import { asyncHandler } from '../lib/asyncHandler';
 import { AppError } from '../lib/errors';
@@ -75,6 +76,14 @@ const aiLimiter = rateLimit({
 // ============================================
 // COURSES
 // ============================================
+
+router.get(
+  '/dashboard',
+  asyncHandler(async (req, res) => {
+    const dashboard = await getInstructorDashboard(req.user!.id);
+    res.json(dashboard);
+  })
+);
 
 router.get(
   '/courses',

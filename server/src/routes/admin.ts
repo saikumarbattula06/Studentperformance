@@ -2,6 +2,7 @@ import { Prisma, Role } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import { z } from 'zod';
+import { getAdminDashboard } from '../lib/analytics';
 import { asyncHandler } from '../lib/asyncHandler';
 import { AppError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
@@ -10,6 +11,14 @@ import { validateBody } from '../middleware/validate';
 
 const router = Router();
 router.use(requireAuth, requireRole('ADMIN'));
+
+router.get(
+  '/dashboard',
+  asyncHandler(async (_req, res) => {
+    const dashboard = await getAdminDashboard();
+    res.json(dashboard);
+  })
+);
 
 // ============================================
 // USERS
