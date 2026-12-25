@@ -10,6 +10,7 @@ import {
 } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { getStudentDashboard } from '../src/lib/analytics';
+import { ensureDefaultAchievements } from '../src/lib/notifications';
 import { backfillQuestionBankMetadata, normalizeText } from '../src/lib/questionBank';
 
 const prisma = new PrismaClient();
@@ -946,6 +947,61 @@ async function main() {
       });
     }
   }
+
+  // 7. Seed default achievements & institutional hierarchy
+  await ensureDefaultAchievements();
+  const inst = await prisma.institution.upsert({
+    where: { code: 'EDUAI' },
+    update: {},
+    create: { name: 'EduIntelligence University', code: 'EDUAI', domain: 'eduintelligence.edu' },
+  });
+  await prisma.department.upsert({
+    where: { id: 'seed-dept-cs' },
+    update: {},
+    create: {
+      id: 'seed-dept-cs',
+      institutionId: inst.id,
+      name: 'Computer Science & Engineering',
+      code: 'CS',
+      description: 'Core algorithms, systems, and databases.',
+    },
+  });
+  const year = await prisma.academicYear.upsert({
+    where: { id: 'seed-ay-2026' },
+    update: {},
+    create: {
+      id: 'seed-ay-2026',
+      institutionId: inst.id,
+      name: '2026-2027',
+      startDate: new Date('2026-08-01T00:00:00Z'),
+      endDate: new Date('2027-05-31T23:59:59Z'),
+      isCurrent: true,
+    },
+  });
+  await prisma.semester.upsert({
+    where: { id: 'seed-sem-fall-2026' },
+    update: {},
+    create: {
+      id: 'seed-sem-fall-2026',
+      academicYearId: year.id,
+      name: 'Fall 2026',
+      termNumber: 1,
+      startDate: new Date('2026-08-01T00:00:00Z'),
+      endDate: new Date('2026-12-20T23:59:59Z'),
+      isCurrent: true,
+    },
+  });
+  await prisma.announcement.upsert({
+    where: { id: 'seed-ann-welcome' },
+    update: {},
+    create: {
+      id: 'seed-ann-welcome',
+      authorId: usersByKey.get('admin')!.id,
+      title: 'Welcome to EduIntelligence AI',
+      content: 'Explore adaptive practice, your AI study planner, RAG learning assistant, and achievements!',
+      isPinned: true,
+    },
+  });
 
   const [userCount, courseCount, attemptCount, recCount] = await Promise.all([
     prisma.user.count(),

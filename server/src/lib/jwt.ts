@@ -6,6 +6,7 @@ import { env } from '../config/env';
 export interface AuthTokenPayload {
   userId: string;
   role: Role;
+  tokenVersion?: number;
 }
 
 export function signToken(payload: AuthTokenPayload): string {

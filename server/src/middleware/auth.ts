@@ -11,6 +11,10 @@ export interface AuthUser {
   email: string;
   role: Role;
   isActive: boolean;
+  tokenVersion: number;
+  institutionId: string | null;
+  departmentId: string | null;
+  points: number;
 }
 
 declare global {
@@ -43,12 +47,20 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
         email: true,
         role: true,
         isActive: true,
+        tokenVersion: true,
+        institutionId: true,
+        departmentId: true,
+        points: true,
       },
     });
 
     if (!user) {
       clearAuthCookie(res);
       throw new AppError(401, 'User no longer exists', 'UNAUTHORIZED');
+    }
+    if ((payload.tokenVersion ?? 0) !== user.tokenVersion) {
+      clearAuthCookie(res);
+      throw new AppError(401, 'Session has been invalidated. Please sign in again.', 'SESSION_REVOKED');
     }
     if (!user.isActive) {
       clearAuthCookie(res);

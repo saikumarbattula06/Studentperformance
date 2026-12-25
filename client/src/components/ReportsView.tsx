@@ -101,6 +101,21 @@ export function ReportsView({
     }
   };
 
+  const handleExportPdf = async () => {
+    setExporting(true);
+    setNotice(null);
+    setError(null);
+    try {
+      const dateTag = new Date().toISOString().slice(0, 10);
+      await downloadCsv(`${basePath}/export-pdf?${buildQuery()}`, `${scope}-${reportType}-${dateTag}.pdf`);
+      setNotice(`Exported ${reportType} report as PDF.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not export PDF report');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleClearFilters = () => {
     setCourseId('');
     setStudentId('');
@@ -151,6 +166,10 @@ export function ReportsView({
           <button onClick={loadReport} disabled={loading} className="btn-secondary">
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             Refresh
+          </button>
+          <button onClick={handleExportPdf} disabled={exporting || loading} className="btn-secondary">
+            {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            Export PDF
           </button>
           <button onClick={handleExportCsv} disabled={exporting || loading} className="btn-primary">
             {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}

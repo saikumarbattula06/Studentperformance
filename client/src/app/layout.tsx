@@ -3,8 +3,9 @@ import { AuthProvider } from '@/components/AuthProvider';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'LearnPulse — Student Learning & Performance Analytics',
-  description: 'Role-based learning, assessments, AI MCQ generation, and topic-wise analytics.',
+  title: 'EduIntelligence AI — Learning Management & Performance Analytics',
+  description:
+    'Enterprise AI-powered LMS with adaptive practice, RAG learning assistant, document intelligence, advanced question bank, and analytics.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

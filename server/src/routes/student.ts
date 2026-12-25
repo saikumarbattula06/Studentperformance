@@ -5,6 +5,7 @@ import { getStudentDashboard } from '../lib/analytics';
 import { asyncHandler } from '../lib/asyncHandler';
 import { AppError } from '../lib/errors';
 import { finalizeAttempt, finalizeIfExpired } from '../lib/grading';
+import { awardPointsOnce } from '../lib/notifications';
 import { prisma } from '../lib/prisma';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { validateBody } from '../middleware/validate';
@@ -211,7 +212,18 @@ async function buildAttemptPayload(attemptId: string, studentId: string) {
             orderBy: [{ orderIndex: 'asc' }, { id: 'asc' }],
             include: {
               question: {
-                include: { topic: { select: { id: true, title: true } } },
+                include: {
+                  topic: { select: { id: true, title: true } },
+                  aiExplanation: {
+                    select: {
+                      status: true,
+                      correctExplanation: true,
+                      incorrectExplanation: true,
+                      concepts: true,
+                      stepByStep: true,
+                    },
+                  },
+                },
               },
             },
           },
@@ -274,6 +286,15 @@ async function buildAttemptPayload(attemptId: string, studentId: string) {
           ? {
               correctIndex: aq.snapshotCorrectIndex ?? aq.question.correctIndex,
               explanation: aq.snapshotExplanation ?? aq.question.explanation,
+              aiExplanation:
+                aq.question.aiExplanation?.status === 'APPROVED'
+                  ? {
+                      correctExplanation: aq.question.aiExplanation.correctExplanation,
+                      incorrectExplanation: aq.question.aiExplanation.incorrectExplanation,
+                      concepts: aq.question.aiExplanation.concepts,
+                      stepByStep: aq.question.aiExplanation.stepByStep,
+                    }
+                  : null,
               isCorrect: saved?.isCorrect ?? false,
               marksAwarded: saved?.marksAwarded ?? 0,
             }
@@ -423,6 +444,14 @@ router.post(
     const alreadyFinalized = existing.status !== 'IN_PROGRESS';
     if (!alreadyFinalized) {
       await finalizeAttempt(existing.id, 'SUBMITTED');
+      await awardPointsOnce({
+        studentId: req.user!.id,
+        eventKey: `attempt:${existing.id}`,
+        points: 30,
+        reason: 'Submitted graded assessment',
+        sourceType: 'ASSESSMENT',
+        sourceId: existing.id,
+      }).catch(() => null);
     }
 
     const payload = await buildAttemptPayload(existing.id, req.user!.id);

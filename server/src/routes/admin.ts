@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { getAdminDashboard } from '../lib/analytics';
 import { asyncHandler } from '../lib/asyncHandler';
 import { AppError } from '../lib/errors';
+import { generateReportPdfBuffer } from '../lib/pdf';
 import { prisma } from '../lib/prisma';
 import { buildCsv, generateReport, reportQuerySchema, sanitizeCsvFilename } from '../lib/reports';
 import { requireAuth, requireRole } from '../middleware/auth';
@@ -384,6 +385,21 @@ router.get(
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(`\uFEFF${csv}`);
+  })
+);
+
+router.get(
+  '/reports/export-pdf',
+  validateQuery(reportQuerySchema),
+  asyncHandler(async (req, res) => {
+    const filters = req.query as unknown as z.infer<typeof reportQuerySchema>;
+    const report = await generateReport({ filters });
+    const pdf = await generateReportPdfBuffer(report);
+    const filename = sanitizeCsvFilename('admin-report', report.type).replace(/\.csv$/, '.pdf');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(pdf);
   })
 );
 

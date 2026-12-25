@@ -70,13 +70,16 @@ router.post(
         email: true,
         role: true,
         isActive: true,
+        tokenVersion: true,
       },
     });
 
-    const token = signToken({ userId: user.id, role: user.role });
+    const token = signToken({ userId: user.id, role: user.role, tokenVersion: user.tokenVersion });
     setAuthCookie(res, token);
 
-    res.status(201).json({ user });
+    res.status(201).json({
+      user: { id: user.id, name: user.name, email: user.email, role: user.role, isActive: user.isActive },
+    });
   })
 );
 
@@ -96,6 +99,7 @@ router.post(
         passwordHash: true,
         role: true,
         isActive: true,
+        tokenVersion: true,
       },
     });
 
@@ -132,7 +136,7 @@ router.post(
       );
     }
 
-    const token = signToken({ userId: user.id, role: user.role });
+    const token = signToken({ userId: user.id, role: user.role, tokenVersion: user.tokenVersion });
     setAuthCookie(res, token);
 
     res.json({
@@ -243,7 +247,7 @@ router.post(
     await prisma.$transaction([
       prisma.user.update({
         where: { id: record.userId },
-        data: { passwordHash },
+        data: { passwordHash, tokenVersion: { increment: 1 } },
       }),
       prisma.passwordResetToken.update({
         where: { id: record.id },
@@ -263,6 +267,19 @@ router.post('/logout', (_req, res) => {
   clearAuthCookie(res);
   res.json({ ok: true });
 });
+
+router.post(
+  '/logout-all',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    await prisma.user.update({
+      where: { id: req.user!.id },
+      data: { tokenVersion: { increment: 1 } },
+    });
+    clearAuthCookie(res);
+    res.json({ ok: true, message: 'All active sessions have been revoked.' });
+  })
+);
 
 router.get('/me', requireAuth, (req, res) => {
   res.json({ user: req.user });

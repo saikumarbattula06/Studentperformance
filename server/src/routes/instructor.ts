@@ -7,6 +7,8 @@ import { generateMcqsWithAi } from '../lib/ai';
 import { asyncHandler } from '../lib/asyncHandler';
 import { AppError } from '../lib/errors';
 import { finalizeIfExpired } from '../lib/grading';
+import { notifyCourseStudents } from '../lib/notifications';
+import { generateReportPdfBuffer } from '../lib/pdf';
 import { prisma } from '../lib/prisma';
 import {
   attachQuestionWithSnapshotTx,
@@ -805,6 +807,14 @@ router.post(
       });
     }, { maxWait: 10000, timeout: 30000 });
 
+    await notifyCourseStudents({
+      courseId: existing.courseId,
+      type: 'ASSESSMENT_REMINDER',
+      title: `New Assessment: ${existing.title}`,
+      message: `A new assessment (${existing.durationMinutes} min) has been published in ${existing.course.code}.`,
+      link: `/student/courses/${existing.courseId}`,
+    });
+
     const updated = await assertInstructorOwnsAssessment(existing.id, req.user!.id);
     res.json({ assessment: formatAssessmentDetail(updated) });
   })
@@ -833,6 +843,14 @@ router.post(
         resultsReleased: true,
         resultsReleasedAt: existing.resultsReleasedAt ?? new Date(),
       },
+    });
+
+    await notifyCourseStudents({
+      courseId: existing.courseId,
+      type: 'RESULT_RELEASED',
+      title: `Results Released: ${existing.title}`,
+      message: `Your graded results and explanations for "${existing.title}" are now available.`,
+      link: '/student',
     });
 
     const updated = await assertInstructorOwnsAssessment(existing.id, req.user!.id);
@@ -866,6 +884,21 @@ router.get(
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.send(`\uFEFF${csv}`);
+  })
+);
+
+router.get(
+  '/reports/export-pdf',
+  validateQuery(reportQuerySchema),
+  asyncHandler(async (req, res) => {
+    const filters = req.query as unknown as z.infer<typeof reportQuerySchema>;
+    const report = await generateReport({ filters, instructorId: req.user!.id });
+    const pdf = await generateReportPdfBuffer(report);
+    const filename = sanitizeCsvFilename('instructor-report', report.type).replace(/\.csv$/, '.pdf');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(pdf);
   })
 );
 
