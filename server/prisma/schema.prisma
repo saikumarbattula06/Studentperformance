@@ -63,6 +63,9 @@ model User {
   taughtCourses       Course[]             @relation("InstructorCourses")
   enrollments         Enrollment[]
   createdQuestions    Question[]           @relation("QuestionAuthor")
+  createdTags         QuestionTag[]        @relation("TagAuthor")
+  questionVersions    QuestionVersion[]    @relation("QuestionVersionAuthor")
+  questionUsages      QuestionUsage[]      @relation("QuestionUsageActor")
   attempts            Attempt[]
   recommendations     Recommendation[]
   passwordResetTokens PasswordResetToken[]
@@ -100,6 +103,8 @@ model Course {
   topics          Topic[]
   assessments     Assessment[]
   recommendations Recommendation[]
+  questionTags    QuestionTag[]
+  questionUsages  QuestionUsage[]
 
   @@index([instructorId])
   @@index([isActive])
@@ -154,27 +159,112 @@ model Material {
 }
 
 model Question {
-  id           String         @id @default(cuid())
-  topicId      String
-  createdById  String
-  prompt       String
-  options      Json           // String array with exactly 4 options
-  correctIndex Int            // 0, 1, 2, or 3
-  explanation  String         @default("")
-  difficulty   Difficulty     @default(MEDIUM)
-  source       QuestionSource @default(MANUAL)
-  status       QuestionStatus @default(DRAFT)
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  id               String         @id @default(cuid())
+  topicId          String
+  createdById      String
+  questionType     String         @default("MCQ")
+  prompt           String
+  normalizedPrompt String         @default("")
+  options          Json           // String array with exactly 4 options
+  correctIndex     Int            // 0, 1, 2, or 3
+  explanation      String         @default("")
+  difficulty       Difficulty     @default(MEDIUM)
+  source           QuestionSource @default(MANUAL)
+  status           QuestionStatus @default(DRAFT)
+  currentVersion   Int            @default(1)
+  usageCount       Int            @default(0)
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
 
   // Relations
-  topic               Topic                @relation(fields: [topicId], references: [id], onDelete: Cascade)
-  createdBy           User                 @relation("QuestionAuthor", fields: [createdById], references: [id], onDelete: Restrict)
+  topic               Topic                   @relation(fields: [topicId], references: [id], onDelete: Cascade)
+  createdBy           User                    @relation("QuestionAuthor", fields: [createdById], references: [id], onDelete: Restrict)
   assessmentQuestions AssessmentQuestion[]
   answers             Answer[]
+  tagAssignments      QuestionTagAssignment[]
+  versions            QuestionVersion[]
+  usages              QuestionUsage[]
 
   @@index([topicId, status])
   @@index([createdById])
+  @@index([normalizedPrompt])
+  @@index([difficulty])
+  @@index([usageCount])
+}
+
+model QuestionTag {
+  id             String   @id @default(cuid())
+  courseId       String
+  name           String
+  normalizedName String
+  color          String   @default("indigo")
+  createdById    String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  // Relations
+  course      Course                  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdBy   User                    @relation("TagAuthor", fields: [createdById], references: [id], onDelete: Restrict)
+  assignments QuestionTagAssignment[]
+
+  @@unique([courseId, normalizedName])
+  @@index([courseId])
+}
+
+model QuestionTagAssignment {
+  id         String   @id @default(cuid())
+  questionId String
+  tagId      String
+  assignedAt DateTime @default(now())
+
+  // Relations
+  question Question    @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  tag      QuestionTag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, tagId])
+  @@index([tagId])
+}
+
+model QuestionVersion {
+  id            String     @id @default(cuid())
+  questionId    String
+  versionNumber Int
+  prompt        String
+  options       Json
+  correctIndex  Int
+  explanation   String     @default("")
+  difficulty    Difficulty @default(MEDIUM)
+  changedById   String
+  changeNote    String     @default("")
+  createdAt     DateTime   @default(now())
+
+  // Relations
+  question            Question             @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  changedBy           User                 @relation("QuestionVersionAuthor", fields: [changedById], references: [id], onDelete: Restrict)
+  assessmentQuestions AssessmentQuestion[]
+
+  @@unique([questionId, versionNumber])
+  @@index([questionId, createdAt])
+}
+
+model QuestionUsage {
+  id           String   @id @default(cuid())
+  questionId   String
+  assessmentId String
+  courseId     String
+  usedById     String?
+  usedAt       DateTime @default(now())
+
+  // Relations
+  question   Question   @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  course     Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  usedBy     User?      @relation("QuestionUsageActor", fields: [usedById], references: [id], onDelete: SetNull)
+
+  @@unique([questionId, assessmentId])
+  @@index([questionId])
+  @@index([courseId])
+  @@index([assessmentId])
 }
 
 model Assessment {
@@ -192,26 +282,35 @@ model Assessment {
   updatedAt         DateTime  @updatedAt
 
   // Relations
-  course    Course               @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  questions AssessmentQuestion[]
-  attempts  Attempt[]
+  course         Course               @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  questions      AssessmentQuestion[]
+  attempts       Attempt[]
+  questionUsages QuestionUsage[]
 
   @@index([courseId, isPublished])
 }
 
 model AssessmentQuestion {
-  id           String @id @default(cuid())
-  assessmentId String
-  questionId   String
-  orderIndex   Int    @default(0)
-  marks        Float  @default(1)
+  id                   String      @id @default(cuid())
+  assessmentId         String
+  questionId           String
+  questionVersionId    String?
+  snapshotPrompt       String?
+  snapshotOptions      Json?
+  snapshotCorrectIndex Int?
+  snapshotExplanation  String?
+  snapshotDifficulty   Difficulty?
+  orderIndex           Int         @default(0)
+  marks                Float       @default(1)
 
   // Relations
-  assessment Assessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
-  question   Question   @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  assessment      Assessment       @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  question        Question         @relation(fields: [questionId], references: [id], onDelete: Restrict)
+  questionVersion QuestionVersion? @relation(fields: [questionVersionId], references: [id], onDelete: SetNull)
 
   @@unique([assessmentId, questionId])
   @@index([assessmentId])
+  @@index([questionVersionId])
 }
 
 model Attempt {

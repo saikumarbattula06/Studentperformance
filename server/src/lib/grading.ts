@@ -46,12 +46,14 @@ export async function finalizeAttempt(
     let totalMarks = 0;
 
     // Pure in-memory scoring first (zero DB writes before acquiring atomic lock).
+    // Prefer immutable snapshot correctIndex when available so published exams never drift.
     for (const aq of attempt.assessment.questions) {
       totalMarks += aq.marks;
       const existing = answerMap.get(aq.questionId);
       const selected = existing?.selectedIndex;
+      const expectedIndex = aq.snapshotCorrectIndex ?? aq.question.correctIndex;
       const isCorrect =
-        typeof selected === 'number' && selected === aq.question.correctIndex;
+        typeof selected === 'number' && selected === expectedIndex;
       score += isCorrect ? aq.marks : 0;
     }
 
@@ -88,8 +90,9 @@ export async function finalizeAttempt(
     for (const aq of attempt.assessment.questions) {
       const existing = answerMap.get(aq.questionId);
       const selected = existing?.selectedIndex;
+      const expectedIndex = aq.snapshotCorrectIndex ?? aq.question.correctIndex;
       const isCorrect =
-        typeof selected === 'number' && selected === aq.question.correctIndex;
+        typeof selected === 'number' && selected === expectedIndex;
       const marksAwarded = isCorrect ? aq.marks : 0;
 
       await tx.answer.upsert({

@@ -6,8 +6,9 @@ import { getAdminDashboard } from '../lib/analytics';
 import { asyncHandler } from '../lib/asyncHandler';
 import { AppError } from '../lib/errors';
 import { prisma } from '../lib/prisma';
+import { buildCsv, generateReport, reportQuerySchema, sanitizeCsvFilename } from '../lib/reports';
 import { requireAuth, requireRole } from '../middleware/auth';
-import { validateBody } from '../middleware/validate';
+import { validateBody, validateQuery } from '../middleware/validate';
 
 const router = Router();
 router.use(requireAuth, requireRole('ADMIN'));
@@ -354,6 +355,35 @@ router.delete(
       throw new AppError(404, 'Enrollment not found', 'NOT_FOUND');
     }
     res.json({ ok: true });
+  })
+);
+
+// ============================================
+// REPORTS
+// ============================================
+
+router.get(
+  '/reports',
+  validateQuery(reportQuerySchema),
+  asyncHandler(async (req, res) => {
+    const filters = req.query as unknown as z.infer<typeof reportQuerySchema>;
+    const report = await generateReport({ filters });
+    res.json(report);
+  })
+);
+
+router.get(
+  '/reports/export',
+  validateQuery(reportQuerySchema),
+  asyncHandler(async (req, res) => {
+    const filters = req.query as unknown as z.infer<typeof reportQuerySchema>;
+    const report = await generateReport({ filters });
+    const csv = buildCsv(report.columns, report.rows);
+    const filename = sanitizeCsvFilename('admin-report', report.type);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(`\uFEFF${csv}`);
   })
 );
 

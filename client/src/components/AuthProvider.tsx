@@ -2,14 +2,14 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { apiFetch, ApiError } from '@/lib/api';
-import type { User } from '@/lib/types';
+import type { Role, User } from '@/lib/types';
 
 interface AuthContextValue {
   user: User | null;
   loading: boolean;
   refreshUser: () => Promise<User | null>;
   signup: (name: string, email: string, password: string) => Promise<User>;
-  login: (email: string, password: string) => Promise<User>;
+  login: (email: string, password: string, expectedRole?: Role) => Promise<User>;
   logout: () => Promise<void>;
 }
 
@@ -49,10 +49,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return data.user;
   }, []);
 
-  const login = useCallback(async (email: string, password: string): Promise<User> => {
+  const login = useCallback(async (email: string, password: string, expectedRole?: Role): Promise<User> => {
     const data = await apiFetch<{ user: User }>('/api/auth/login', {
       method: 'POST',
-      body: { email, password },
+      body: expectedRole ? { email, password, expectedRole } : { email, password },
     });
     setUser(data.user);
     return data.user;

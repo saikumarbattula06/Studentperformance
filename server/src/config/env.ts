@@ -16,7 +16,7 @@ const envSchema = z.object({
     .transform((v) => v === 'true'),
   AI_PROVIDER: z.enum(['gemini', 'openai', 'groq']).default('gemini'),
   AI_API_KEY: z.string().default(''),
-  AI_MODEL: z.string().default('gemini-2.0-flash'),
+  AI_MODEL: z.string().default('gemini-3.5-flash'),
   AI_BASE_URL: z.string().default(''),
 });
 

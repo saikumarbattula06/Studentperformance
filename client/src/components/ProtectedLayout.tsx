@@ -1,6 +1,6 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { getRoleHome, type Role } from '@/lib/types';
 import { AppShell } from './AppShell';
@@ -9,22 +9,33 @@ import { LoadingState } from './States';
 
 export function ProtectedLayout({
   allowedRoles,
+  loginPath = '/login',
+  publicPaths = [],
   children,
 }: {
   allowedRoles: Role[];
+  loginPath?: string;
+  publicPaths?: string[];
   children: React.ReactNode;
 }) {
   const { user, loading } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
+
+  const isPublicPath = publicPaths.includes(pathname);
 
   useEffect(() => {
-    if (loading) return;
+    if (isPublicPath || loading) return;
     if (!user) {
-      router.replace('/login');
+      router.replace(loginPath);
     } else if (!allowedRoles.includes(user.role)) {
       router.replace(getRoleHome(user.role));
     }
-  }, [user, loading, allowedRoles, router]);
+  }, [user, loading, allowedRoles, loginPath, isPublicPath, router]);
+
+  if (isPublicPath) {
+    return <>{children}</>;
+  }
 
   if (loading) {
     return (

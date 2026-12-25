@@ -22,6 +22,7 @@ const signupSchema = z.object({
 const loginSchema = z.object({
   email: z.string().trim().email('Enter a valid email address').toLowerCase(),
   password: z.string().min(1, 'Password is required'),
+  expectedRole: z.enum(['ADMIN', 'INSTRUCTOR', 'STUDENT']).optional(),
 });
 
 const signupLimiter = rateLimit({
@@ -84,7 +85,7 @@ router.post(
   loginLimiter,
   validateBody(loginSchema),
   asyncHandler(async (req, res) => {
-    const { email, password } = req.body as z.infer<typeof loginSchema>;
+    const { email, password, expectedRole } = req.body as z.infer<typeof loginSchema>;
 
     const user = await prisma.user.findUnique({
       where: { email },
@@ -109,6 +110,26 @@ router.post(
 
     if (!user.isActive) {
       throw new AppError(403, 'Your account has been deactivated. Contact an administrator.', 'ACCOUNT_DISABLED');
+    }
+
+    if (expectedRole && user.role !== expectedRole) {
+      const portalLabel =
+        expectedRole === 'ADMIN'
+          ? 'Admin'
+          : expectedRole === 'INSTRUCTOR'
+            ? 'Instructor'
+            : 'Student';
+      const correctPortal =
+        user.role === 'ADMIN'
+          ? '/admin/login'
+          : user.role === 'INSTRUCTOR'
+            ? '/instructor/login'
+            : '/login';
+      throw new AppError(
+        403,
+        `This account is not registered as an ${portalLabel}. Please sign in at ${correctPortal}.`,
+        'ROLE_MISMATCH'
+      );
     }
 
     const token = signToken({ userId: user.id, role: user.role });

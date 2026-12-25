@@ -8,8 +8,15 @@ import { asyncHandler } from '../lib/asyncHandler';
 import { AppError } from '../lib/errors';
 import { finalizeIfExpired } from '../lib/grading';
 import { prisma } from '../lib/prisma';
+import {
+  attachQuestionWithSnapshotTx,
+  detachQuestionFromAssessmentTx,
+  lockAssessmentSnapshotsTx,
+  normalizeText,
+} from '../lib/questionBank';
+import { buildCsv, generateReport, reportQuerySchema, sanitizeCsvFilename } from '../lib/reports';
 import { requireAuth, requireRole } from '../middleware/auth';
-import { validateBody } from '../middleware/validate';
+import { validateBody, validateQuery } from '../middleware/validate';
 
 const router = Router();
 router.use(requireAuth, requireRole('INSTRUCTOR'));
@@ -361,19 +368,39 @@ router.post(
     const topic = await assertInstructorOwnsTopic(req.params.topicId, req.user!.id);
     const body = req.body as z.infer<typeof questionFieldsSchema>;
 
-    const question = await prisma.question.create({
-      data: {
-        topicId: topic.id,
-        createdById: req.user!.id,
-        prompt: body.prompt,
-        options: body.options,
-        correctIndex: body.correctIndex,
-        explanation: body.explanation,
-        difficulty: body.difficulty,
-        source: 'MANUAL',
-        status: body.status ?? 'DRAFT',
-      },
-      include: { topic: { select: { id: true, title: true } } },
+    const question = await prisma.$transaction(async (tx) => {
+      const created = await tx.question.create({
+        data: {
+          topicId: topic.id,
+          createdById: req.user!.id,
+          prompt: body.prompt,
+          normalizedPrompt: normalizeText(body.prompt),
+          options: body.options,
+          correctIndex: body.correctIndex,
+          explanation: body.explanation,
+          difficulty: body.difficulty,
+          source: 'MANUAL',
+          status: body.status ?? 'DRAFT',
+          currentVersion: 1,
+        },
+        include: { topic: { select: { id: true, title: true } } },
+      });
+
+      await tx.questionVersion.create({
+        data: {
+          questionId: created.id,
+          versionNumber: 1,
+          prompt: created.prompt,
+          options: created.options as Prisma.InputJsonValue,
+          correctIndex: created.correctIndex,
+          explanation: created.explanation,
+          difficulty: created.difficulty,
+          changedById: req.user!.id,
+          changeNote: 'Initial creation',
+        },
+      });
+
+      return created;
     });
 
     res.status(201).json({ question });
@@ -407,24 +434,42 @@ router.post(
     });
 
     // All AI-generated questions are saved as DRAFT for instructor review.
-    const saved = await prisma.$transaction(
-      generated.map((q) =>
-        prisma.question.create({
+    const saved = await prisma.$transaction(async (tx) => {
+      const results = [];
+      for (const q of generated) {
+        const created = await tx.question.create({
           data: {
             topicId: topic.id,
             createdById: req.user!.id,
             prompt: q.prompt,
+            normalizedPrompt: normalizeText(q.prompt),
             options: q.options,
             correctIndex: q.correctIndex,
             explanation: q.explanation || '',
             difficulty: q.difficulty || body.difficulty,
             source: 'AI',
             status: 'DRAFT',
+            currentVersion: 1,
           },
           include: { topic: { select: { id: true, title: true } } },
-        })
-      )
-    );
+        });
+        await tx.questionVersion.create({
+          data: {
+            questionId: created.id,
+            versionNumber: 1,
+            prompt: created.prompt,
+            options: created.options as Prisma.InputJsonValue,
+            correctIndex: created.correctIndex,
+            explanation: created.explanation,
+            difficulty: created.difficulty,
+            changedById: req.user!.id,
+            changeNote: 'AI-generated draft',
+          },
+        });
+        results.push(created);
+      }
+      return results;
+    }, { maxWait: 10000, timeout: 30000 });
 
     res.status(201).json({
       count: saved.length,
@@ -445,17 +490,38 @@ router.patch(
     }
 
     const body = req.body as z.infer<typeof questionFieldsSchema>;
-    const question = await prisma.question.update({
-      where: { id: existing.id },
-      data: {
-        prompt: body.prompt,
-        options: body.options,
-        correctIndex: body.correctIndex,
-        explanation: body.explanation,
-        difficulty: body.difficulty,
-        ...(body.status ? { status: body.status } : {}),
-      },
-      include: { topic: { select: { id: true, title: true } } },
+    const question = await prisma.$transaction(async (tx) => {
+      const nextVersion = existing.currentVersion + 1;
+      const updated = await tx.question.update({
+        where: { id: existing.id },
+        data: {
+          prompt: body.prompt,
+          normalizedPrompt: normalizeText(body.prompt),
+          options: body.options,
+          correctIndex: body.correctIndex,
+          explanation: body.explanation,
+          difficulty: body.difficulty,
+          currentVersion: nextVersion,
+          ...(body.status ? { status: body.status } : {}),
+        },
+        include: { topic: { select: { id: true, title: true } } },
+      });
+
+      await tx.questionVersion.create({
+        data: {
+          questionId: existing.id,
+          versionNumber: nextVersion,
+          prompt: updated.prompt,
+          options: updated.options as Prisma.InputJsonValue,
+          correctIndex: updated.correctIndex,
+          explanation: updated.explanation,
+          difficulty: updated.difficulty,
+          changedById: req.user!.id,
+          changeNote: 'Updated question details',
+        },
+      });
+
+      return updated;
     });
 
     res.json({ question });
@@ -560,14 +626,19 @@ function formatAssessmentDetail(a: Awaited<ReturnType<typeof assertInstructorOwn
     questions: a.questions.map((aq) => ({
       id: aq.id,
       questionId: aq.questionId,
+      questionVersionId: aq.questionVersionId,
       orderIndex: aq.orderIndex,
       marks: aq.marks,
       question: {
         id: aq.question.id,
-        prompt: aq.question.prompt,
-        options: aq.question.options,
-        correctIndex: aq.question.correctIndex,
-        difficulty: aq.question.difficulty,
+        prompt: a.isPublished ? (aq.snapshotPrompt ?? aq.question.prompt) : aq.question.prompt,
+        options: a.isPublished ? (aq.snapshotOptions ?? aq.question.options) : aq.question.options,
+        correctIndex: a.isPublished
+          ? (aq.snapshotCorrectIndex ?? aq.question.correctIndex)
+          : aq.question.correctIndex,
+        difficulty: a.isPublished
+          ? (aq.snapshotDifficulty ?? aq.question.difficulty)
+          : aq.question.difficulty,
         status: aq.question.status,
         topic: aq.question.topic,
       },
@@ -664,14 +735,16 @@ router.post(
       throw new AppError(409, 'This question is already in the assessment', 'DUPLICATE_QUESTION');
     }
 
-    await prisma.assessmentQuestion.create({
-      data: {
+    await prisma.$transaction((tx) =>
+      attachQuestionWithSnapshotTx(tx, {
         assessmentId: existing.id,
+        courseId: existing.courseId,
         questionId: question.id,
         marks: body.marks,
         orderIndex: body.orderIndex ?? existing.questions.length,
-      },
-    });
+        actorId: req.user!.id,
+      })
+    , { maxWait: 10000, timeout: 20000 });
 
     const updated = await assertInstructorOwnsAssessment(existing.id, req.user!.id);
     res.status(201).json({ assessment: formatAssessmentDetail(updated) });
@@ -686,13 +759,13 @@ router.delete(
       throw new AppError(409, 'Cannot remove questions from a published assessment.', 'ASSESSMENT_LOCKED');
     }
 
-    const deleted = await prisma.assessmentQuestion.deleteMany({
-      where: {
+    const deletedCount = await prisma.$transaction((tx) =>
+      detachQuestionFromAssessmentTx(tx, {
         assessmentId: existing.id,
         questionId: req.params.questionId,
-      },
-    });
-    if (deleted.count === 0) {
+      })
+    , { maxWait: 10000, timeout: 20000 });
+    if (deletedCount === 0) {
       throw new AppError(404, 'Question is not part of this assessment', 'NOT_FOUND');
     }
 
@@ -724,10 +797,13 @@ router.post(
       );
     }
 
-    await prisma.assessment.update({
-      where: { id: existing.id },
-      data: { isPublished: true, publishedAt: new Date() },
-    });
+    await prisma.$transaction(async (tx) => {
+      await lockAssessmentSnapshotsTx(tx, existing.id, req.user!.id);
+      await tx.assessment.update({
+        where: { id: existing.id },
+        data: { isPublished: true, publishedAt: new Date() },
+      });
+    }, { maxWait: 10000, timeout: 30000 });
 
     const updated = await assertInstructorOwnsAssessment(existing.id, req.user!.id);
     res.json({ assessment: formatAssessmentDetail(updated) });
@@ -761,6 +837,35 @@ router.post(
 
     const updated = await assertInstructorOwnsAssessment(existing.id, req.user!.id);
     res.json({ assessment: formatAssessmentDetail(updated) });
+  })
+);
+
+// ============================================
+// REPORTS (scoped to instructor's own courses)
+// ============================================
+
+router.get(
+  '/reports',
+  validateQuery(reportQuerySchema),
+  asyncHandler(async (req, res) => {
+    const filters = req.query as unknown as z.infer<typeof reportQuerySchema>;
+    const report = await generateReport({ filters, instructorId: req.user!.id });
+    res.json(report);
+  })
+);
+
+router.get(
+  '/reports/export',
+  validateQuery(reportQuerySchema),
+  asyncHandler(async (req, res) => {
+    const filters = req.query as unknown as z.infer<typeof reportQuerySchema>;
+    const report = await generateReport({ filters, instructorId: req.user!.id });
+    const csv = buildCsv(report.columns, report.rows);
+    const filename = sanitizeCsvFilename('instructor-report', report.type);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(`\uFEFF${csv}`);
   })
 );
 

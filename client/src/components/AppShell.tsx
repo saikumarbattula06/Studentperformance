@@ -7,6 +7,7 @@ import {
   BookOpen,
   FileSpreadsheet,
   GraduationCap,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -14,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
-import type { Role } from '@/lib/types';
+import { getRoleLoginPath, type Role } from '@/lib/types';
 import { useAuth } from './AuthProvider';
 import { Badge } from './Badge';
 
@@ -34,6 +35,7 @@ const navByRole: Record<Role, NavItem[]> = {
   INSTRUCTOR: [
     { href: '/instructor', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/instructor/courses', label: 'My Courses', icon: BookOpen },
+    { href: '/instructor/question-bank', label: 'Question Bank', icon: Layers },
     { href: '/instructor/reports', label: 'Reports', icon: FileSpreadsheet },
   ],
   STUDENT: [
@@ -59,8 +61,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const items = navByRole[user.role];
 
   const handleLogout = async () => {
+    const destination = getRoleLoginPath(user.role);
     await logout();
-    router.replace('/login');
+    router.replace(destination);
   };
 
   const renderLinks = (onNavigate?: () => void) => (

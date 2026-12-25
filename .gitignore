@@ -29,3 +29,4 @@ Thumbs.db
 # Prisma / IDE
 .vscode/
 .idea/
+.neon

@@ -259,6 +259,7 @@ async function buildAttemptPayload(attemptId: string, studentId: string) {
       questionCount: attempt.assessment.questions.length,
     },
     // Never include correctIndex, explanation, isCorrect, or marksAwarded before results release.
+    // Prefer immutable assessment-question snapshots so published exams remain consistent.
     questions: attempt.assessment.questions.map((aq) => {
       const saved = answerMap.get(aq.questionId);
       return {
@@ -266,13 +267,13 @@ async function buildAttemptPayload(attemptId: string, studentId: string) {
         orderIndex: aq.orderIndex,
         marks: aq.marks,
         topic: aq.question.topic,
-        prompt: aq.question.prompt,
-        options: aq.question.options,
+        prompt: aq.snapshotPrompt ?? aq.question.prompt,
+        options: aq.snapshotOptions ?? aq.question.options,
         selectedIndex: saved?.selectedIndex ?? null,
         ...(canRevealResults
           ? {
-              correctIndex: aq.question.correctIndex,
-              explanation: aq.question.explanation,
+              correctIndex: aq.snapshotCorrectIndex ?? aq.question.correctIndex,
+              explanation: aq.snapshotExplanation ?? aq.question.explanation,
               isCorrect: saved?.isCorrect ?? false,
               marksAwarded: saved?.marksAwarded ?? 0,
             }

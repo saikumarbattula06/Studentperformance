@@ -133,7 +133,7 @@ export async function generateMcqsWithAi(input: GenerateMcqInput): Promise<Valid
   let rawText = '';
 
   if (env.AI_PROVIDER === 'gemini') {
-    const model = encodeURIComponent(env.AI_MODEL || 'gemini-2.0-flash');
+    const model = encodeURIComponent(env.AI_MODEL || 'gemini-3.5-flash');
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
     const res = await fetchWithTimeout(url, {
       method: 'POST',

@@ -107,6 +107,25 @@ describe('Phase 1: Auth & Health', () => {
     assert.equal(res.status, 401);
   });
 
+  it('POST /api/auth/login rejects role mismatch when expectedRole is specified', async () => {
+    const mismatchRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: testEmail, password: testPassword, expectedRole: 'INSTRUCTOR' }),
+    });
+    assert.equal(mismatchRes.status, 403);
+    assert.equal(mismatchRes.headers.get('set-cookie'), null);
+    const body = (await mismatchRes.json()) as { code: string };
+    assert.equal(body.code, 'ROLE_MISMATCH');
+
+    const matchRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: testEmail, password: testPassword, expectedRole: 'STUDENT' }),
+    });
+    assert.equal(matchRes.status, 200);
+  });
+
   it('POST /api/auth/login sets httpOnly cookie and returns user', async () => {
     const res = await fetch(`${baseUrl}/api/auth/login`, {
       method: 'POST',

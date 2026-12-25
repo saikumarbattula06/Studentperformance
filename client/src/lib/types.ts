@@ -24,3 +24,14 @@ export function getRoleHome(role: Role): string {
       return '/student';
   }
 }
+
+export function getRoleLoginPath(role: Role): string {
+  switch (role) {
+    case 'ADMIN':
+      return '/admin/login';
+    case 'INSTRUCTOR':
+      return '/instructor/login';
+    case 'STUDENT':
+      return '/login';
+  }
+}
