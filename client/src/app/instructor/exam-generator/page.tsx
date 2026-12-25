@@ -1,9 +1,12 @@
 'use client';
 
-import { Wand2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Wand2 } from 'lucide-react';
+import Link from 'next/link';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { Badge } from '@/components/Badge';
 import { ErrorState, LoadingState, NoticeBanner } from '@/components/States';
 import { apiFetch, ApiError } from '@/lib/api';
+import type { Difficulty } from '@/lib/types';
 
 interface CourseCtx {
   id: string;
@@ -12,9 +15,19 @@ interface CourseCtx {
   topics: Array<{ id: string; title: string }>;
 }
 
+interface PoolCounts {
+  EASY: number;
+  MEDIUM: number;
+  HARD: number;
+  total: number;
+}
+
 export default function ExamGeneratorPage() {
   const [courses, setCourses] = useState<CourseCtx[]>([]);
   const [courseId, setCourseId] = useState('');
+  const [pool, setPool] = useState<PoolCounts>({ EASY: 0, MEDIUM: 0, HARD: 0, total: 0 });
+  const [poolLoading, setPoolLoading] = useState(false);
+
   const [title, setTitle] = useState('Structured Midterm Exam');
   const [durationMinutes, setDurationMinutes] = useState(45);
   const [totalMarks, setTotalMarks] = useState(10);
@@ -30,7 +43,7 @@ export default function ExamGeneratorPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  const loadCourses = useCallback(async () => {
     setLoading(true);
     try {
       const res = await apiFetch<{ courses: CourseCtx[] }>('/api/question-bank/courses');
@@ -43,9 +56,39 @@ export default function ExamGeneratorPage() {
     }
   }, []);
 
+  const loadPool = useCallback(async (cId: string) => {
+    if (!cId) return;
+    setPoolLoading(true);
+    try {
+      const res = await apiFetch<{ questions: Array<{ difficulty: Difficulty }> }>(
+        `/api/question-bank/questions?courseId=${encodeURIComponent(cId)}&status=APPROVED&limit=100`
+      );
+      const counts: PoolCounts = { EASY: 0, MEDIUM: 0, HARD: 0, total: res.questions.length };
+      for (const q of res.questions) {
+        counts[q.difficulty] += 1;
+      }
+      setPool(counts);
+      // Auto-clamp defaults nicely so instructors can generate right away
+      setEasy((prev) => Math.min(prev, counts.EASY));
+      setMedium((prev) => Math.min(prev, counts.MEDIUM));
+      setHard((prev) => Math.min(prev, counts.HARD));
+    } catch {
+      setPool({ EASY: 0, MEDIUM: 0, HARD: 0, total: 0 });
+    } finally {
+      setPoolLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    load();
-  }, [load]);
+    loadCourses();
+  }, [loadCourses]);
+
+  useEffect(() => {
+    if (courseId) loadPool(courseId);
+  }, [courseId, loadPool]);
+
+  const shortfall =
+    easy > pool.EASY || medium > pool.MEDIUM || hard > pool.HARD || easy + medium + hard === 0;
 
   const handleGenerate = async (e: FormEvent) => {
     e.preventDefault();
@@ -109,6 +152,21 @@ export default function ExamGeneratorPage() {
           </div>
         </div>
 
+        {/* Live approved question pool */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/50 px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-indigo-950">
+              {poolLoading ? 'Checking approved pool...' : `Available APPROVED Questions (${pool.total}):`}
+            </span>
+            <Badge tone={pool.EASY > 0 ? 'green' : 'slate'}>EASY: {pool.EASY}</Badge>
+            <Badge tone={pool.MEDIUM > 0 ? 'blue' : 'slate'}>MEDIUM: {pool.MEDIUM}</Badge>
+            <Badge tone={pool.HARD > 0 ? 'purple' : 'slate'}>HARD: {pool.HARD}</Badge>
+          </div>
+          <Link href="/instructor/question-bank" className="font-medium text-indigo-700 hover:underline">
+            + Add / Approve Questions
+          </Link>
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-4">
           <div>
             <label className="label">Duration (min)</label>
@@ -132,22 +190,36 @@ export default function ExamGeneratorPage() {
           </div>
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">Difficulty Distribution</p>
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Difficulty Distribution</p>
+            <span className="text-xs text-slate-500">Total selected: {easy + medium + hard} question(s)</span>
+          </div>
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className="label">Easy</label>
+              <label className="label">Easy (max {pool.EASY})</label>
               <input type="number" min={0} value={easy} onChange={(e) => setEasy(Number(e.target.value))} className="input" />
             </div>
             <div>
-              <label className="label">Medium</label>
+              <label className="label">Medium (max {pool.MEDIUM})</label>
               <input type="number" min={0} value={medium} onChange={(e) => setMedium(Number(e.target.value))} className="input" />
             </div>
             <div>
-              <label className="label">Hard</label>
+              <label className="label">Hard (max {pool.HARD})</label>
               <input type="number" min={0} value={hard} onChange={(e) => setHard(Number(e.target.value))} className="input" />
             </div>
           </div>
+          {shortfall ? (
+            <p className="flex items-center gap-1.5 text-xs text-amber-800">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              Requested counts exceed available APPROVED questions (or total is 0). Lower the numbers or approve more questions in the Question Bank.
+            </p>
+          ) : (
+            <p className="flex items-center gap-1.5 text-xs text-emerald-700">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              Ready to generate balanced exam paper(s) with immutable snapshots.
+            </p>
+          )}
         </div>
 
         <div>
@@ -156,7 +228,7 @@ export default function ExamGeneratorPage() {
         </div>
 
         <div className="flex justify-end">
-          <button type="submit" disabled={busy || !courseId} className="btn-primary">
+          <button type="submit" disabled={busy || !courseId || shortfall} className="btn-primary">
             <Wand2 className="h-4 w-4" />
             {busy ? 'Generating...' : 'Generate Draft Exam Paper(s)'}
           </button>
