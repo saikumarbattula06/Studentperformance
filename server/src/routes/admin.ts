@@ -4,10 +4,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { getAdminDashboard } from '../lib/analytics';
 import { asyncHandler } from '../lib/asyncHandler';
+import { deleteUploadedFile } from '../lib/documents';
 import { AppError } from '../lib/errors';
 import { generateReportPdfBuffer } from '../lib/pdf';
 import { prisma } from '../lib/prisma';
 import { buildCsv, generateReport, reportQuerySchema, sanitizeCsvFilename } from '../lib/reports';
+import { writeAuditLog } from '../lib/security';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { validateBody, validateQuery } from '../middleware/validate';
 
@@ -286,6 +288,66 @@ router.patch(
     });
 
     res.json({ course });
+  })
+);
+
+router.delete(
+  '/courses/:id',
+  asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const existing = await prisma.course.findUnique({
+      where: { id },
+      include: {
+        documents: { select: { storageKey: true } },
+        _count: {
+          select: {
+            enrollments: true,
+            topics: true,
+            assessments: true,
+          },
+        },
+      },
+    });
+    if (!existing) throw new AppError(404, 'Course not found', 'NOT_FOUND');
+
+    // Clear AssessmentQuestion links first because questionId uses onDelete: Restrict.
+    await prisma.$transaction(async (tx) => {
+      await tx.assessmentQuestion.deleteMany({
+        where: {
+          OR: [
+            { assessment: { courseId: id } },
+            { question: { topic: { courseId: id } } },
+          ],
+        },
+      });
+      await tx.course.delete({ where: { id } });
+    }, { maxWait: 10000, timeout: 30000 });
+
+    // Best-effort cleanup of uploaded files for this course.
+    for (const doc of existing.documents) {
+      await deleteUploadedFile(doc.storageKey);
+    }
+
+    await writeAuditLog({
+      actorId: req.user!.id,
+      institutionId: existing.institutionId,
+      action: 'COURSE_DELETED',
+      entityType: 'Course',
+      entityId: existing.id,
+      metadata: {
+        code: existing.code,
+        title: existing.title,
+        enrollmentsCount: existing._count.enrollments,
+        topicsCount: existing._count.topics,
+        assessmentsCount: existing._count.assessments,
+      },
+      ipAddress: req.ip,
+    });
+
+    res.json({
+      ok: true,
+      deletedCourse: { id: existing.id, code: existing.code, title: existing.title },
+    });
   })
 );
 

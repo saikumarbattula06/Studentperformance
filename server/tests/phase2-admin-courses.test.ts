@@ -252,4 +252,61 @@ describe('Phase 2: Admin, Course Ownership & Enrollments', () => {
     });
     assert.equal(afterRes.status, 403);
   });
+
+  it('Only Admin can delete a course, cascading assessments/questions safely and logging audit event', async () => {
+    // Non-admin blocked
+    const sDel = await fetch(`${baseUrl}/api/admin/courses/${course2Id}`, {
+      method: 'DELETE',
+      headers: { Cookie: studentCookie },
+    });
+    assert.equal(sDel.status, 403);
+    const iDel = await fetch(`${baseUrl}/api/admin/courses/${course2Id}`, {
+      method: 'DELETE',
+      headers: { Cookie: inst1Cookie },
+    });
+    assert.equal(iDel.status, 403);
+
+    // Attach a topic + question + published assessment to course1 to verify AssessmentQuestion FK cleanup
+    const topic = await prisma.topic.create({ data: { courseId: course1Id, title: 'Delete Test Topic' } });
+    const question = await prisma.question.create({
+      data: {
+        topicId: topic.id,
+        createdById: inst1Id,
+        prompt: 'Will this delete cleanly?',
+        options: ['Yes', 'No', 'Maybe', 'Unknown'],
+        correctIndex: 0,
+        status: 'APPROVED',
+      },
+    });
+    const assessment = await prisma.assessment.create({
+      data: {
+        courseId: course1Id,
+        title: 'Published Released Exam',
+        durationMinutes: 10,
+        passingMarks: 1,
+        isPublished: true,
+        resultsReleased: true,
+      },
+    });
+    await prisma.assessmentQuestion.create({
+      data: { assessmentId: assessment.id, questionId: question.id, marks: 1, orderIndex: 0 },
+    });
+
+    const delRes = await fetch(`${baseUrl}/api/admin/courses/${course1Id}`, {
+      method: 'DELETE',
+      headers: { Cookie: adminCookie },
+    });
+    assert.equal(delRes.status, 200);
+    const delBody = (await delRes.json()) as { ok: boolean; deletedCourse: { id: string } };
+    assert.equal(delBody.ok, true);
+    assert.equal(delBody.deletedCourse.id, course1Id);
+
+    const checkCourse = await prisma.course.findUnique({ where: { id: course1Id } });
+    assert.equal(checkCourse, null);
+
+    const audit = await prisma.auditLog.findFirst({
+      where: { action: 'COURSE_DELETED', entityId: course1Id },
+    });
+    assert.ok(audit, 'Expected COURSE_DELETED audit log entry');
+  });
 });
