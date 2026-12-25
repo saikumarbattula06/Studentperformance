@@ -263,6 +263,10 @@ router.post(
           status: isComplete ? 'COMPLETED' : 'IN_PROGRESS',
           completedAt: isComplete ? new Date() : null,
         },
+        include: {
+          course: { select: { id: true, code: true, title: true } },
+          topic: { select: { id: true, title: true } },
+        },
       });
     });
 

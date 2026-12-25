@@ -119,7 +119,15 @@ export default function AdaptivePracticePage() {
         body: { questionId: question.id, selectedIndex: pickedOpt },
       });
       setFeedback(res.feedback);
-      setActiveSession(res.session);
+      setActiveSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              ...res.session,
+              course: res.session.course ?? prev.course,
+            }
+          : res.session
+      );
       setPendingNext(res.nextQuestion);
       if (res.pointsAwarded > 0) {
         setNotice(`Practice complete! Earned +${res.pointsAwarded} learning points.`);
@@ -183,7 +191,7 @@ export default function AdaptivePracticePage() {
         <div className="card space-y-5 border-indigo-200 p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="blue">{activeSession.course.code}</Badge>
+              <Badge tone="blue">{activeSession.course?.code ?? 'Course'}</Badge>
               <Badge tone="purple">{question.difficulty}</Badge>
               <Badge tone="slate">{question.topic.title}</Badge>
             </div>
