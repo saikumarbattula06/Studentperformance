@@ -331,22 +331,27 @@ export async function getStudentDashboard(studentId: string) {
   for (const wt of weakTopics) {
     const materials = materialsByTopic.get(wt.topicId) ?? [];
     const { message, advice } = buildWeakTopicAdvice(wt.topicTitle, wt.percentage, materials.length > 0);
-    await prisma.recommendation.upsert({
+    await prisma.recommendation.createMany({
+      data: [
+        {
+          studentId,
+          courseId: wt.courseId,
+          topicId: wt.topicId,
+          percentage: wt.percentage,
+          message,
+          advice,
+        },
+      ],
+      skipDuplicates: true,
+    });
+    await prisma.recommendation.update({
       where: { studentId_topicId: { studentId, topicId: wt.topicId } },
-      update: {
+      data: {
         courseId: wt.courseId,
         percentage: wt.percentage,
         message,
         advice,
         generatedAt: new Date(),
-      },
-      create: {
-        studentId,
-        courseId: wt.courseId,
-        topicId: wt.topicId,
-        percentage: wt.percentage,
-        message,
-        advice,
       },
     });
     recommendations.push({

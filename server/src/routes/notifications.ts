@@ -63,14 +63,20 @@ router.post(
   })
 );
 
+async function getOrCreatePreferences(userId: string) {
+  await prisma.notificationPreference.createMany({
+    data: [{ userId }],
+    skipDuplicates: true,
+  });
+  return prisma.notificationPreference.findUniqueOrThrow({
+    where: { userId },
+  });
+}
+
 router.get(
   '/preferences',
   asyncHandler(async (req, res) => {
-    const pref = await prisma.notificationPreference.upsert({
-      where: { userId: req.user!.id },
-      update: {},
-      create: { userId: req.user!.id },
-    });
+    const pref = await getOrCreatePreferences(req.user!.id);
     res.json({ preferences: pref });
   })
 );
@@ -89,10 +95,13 @@ router.patch(
   validateBody(prefSchema),
   asyncHandler(async (req, res) => {
     const body = req.body as z.infer<typeof prefSchema>;
-    const pref = await prisma.notificationPreference.upsert({
+    await prisma.notificationPreference.createMany({
+      data: [{ userId: req.user!.id }],
+      skipDuplicates: true,
+    });
+    const pref = await prisma.notificationPreference.update({
       where: { userId: req.user!.id },
-      update: body,
-      create: { userId: req.user!.id, ...body },
+      data: body,
     });
     res.json({ preferences: pref });
   })

@@ -119,13 +119,10 @@ export const DEFAULT_ACHIEVEMENTS = [
 ];
 
 export async function ensureDefaultAchievements() {
-  for (const ach of DEFAULT_ACHIEVEMENTS) {
-    await prisma.achievement.upsert({
-      where: { code: ach.code },
-      update: {},
-      create: ach,
-    });
-  }
+  await prisma.achievement.createMany({
+    data: DEFAULT_ACHIEVEMENTS,
+    skipDuplicates: true,
+  });
 }
 
 /**
