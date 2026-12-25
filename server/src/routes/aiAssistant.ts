@@ -107,11 +107,26 @@ router.post(
       .split(/\s+/)
       .filter((t) => t.length >= 3);
 
-    const chunks = await prisma.documentChunk.findMany({
-      where: { courseId: body.courseId, document: { status: 'READY' } },
-      include: { document: { select: { originalName: true } } },
-      take: 300,
-    });
+    // Fetch course-scoped chunks and recent conversation history in parallel
+    const [chunks, history] = await Promise.all([
+      prisma.documentChunk.findMany({
+        where: { courseId: body.courseId, document: { status: 'READY' } },
+        select: {
+          documentId: true,
+          pageNumber: true,
+          content: true,
+          embedding: true,
+          document: { select: { originalName: true } },
+        },
+        take: 150,
+      }),
+      prisma.chatMessage.findMany({
+        where: { conversationId },
+        orderBy: { createdAt: 'desc' },
+        select: { role: true, content: true },
+        take: 6,
+      }),
+    ]);
 
     const ranked = chunks
       .map((ch) => {
@@ -131,12 +146,6 @@ router.post(
       .filter((c) => c.score > 0.05)
       .sort((a, b) => b.score - a.score)
       .slice(0, 4);
-
-    const history = await prisma.chatMessage.findMany({
-      where: { conversationId },
-      orderBy: { createdAt: 'desc' },
-      take: 6,
-    });
 
     const reply = await generateRagAssistantReply({
       courseTitle: enrollment.course.title,

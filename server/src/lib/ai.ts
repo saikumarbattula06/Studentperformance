@@ -208,7 +208,7 @@ export async function generateMcqsWithAi(input: GenerateMcqInput): Promise<Valid
   return validateAiQuestionsJson(rawText, input.difficulty).slice(0, Math.min(input.count, 10));
 }
 
-async function callConfiguredAiRaw(prompt: string, jsonMode = true): Promise<string> {
+async function callConfiguredAiRaw(prompt: string, jsonMode = true, timeoutMs = 20000): Promise<string> {
   if (!env.AI_API_KEY) {
     throw new AppError(503, 'AI provider is not configured.', 'AI_NOT_CONFIGURED');
   }
@@ -229,7 +229,7 @@ async function callConfiguredAiRaw(prompt: string, jsonMode = true): Promise<str
           ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
         },
       }),
-    });
+    }, timeoutMs);
     if (res.status === 429) throw new AppError(429, 'AI rate limit reached.', 'AI_RATE_LIMIT');
     if (!res.ok) throw new AppError(502, `AI provider returned ${res.status}`, 'AI_PROVIDER_ERROR');
     const data = (await res.json()) as {
@@ -253,9 +253,9 @@ async function callConfiguredAiRaw(prompt: string, jsonMode = true): Promise<str
       model: env.AI_MODEL || defaultModel,
       messages: [{ role: 'user', content: prompt }],
       temperature: 0.35,
-      ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+      response_format: jsonMode ? { type: 'json_object' } : undefined,
     }),
-  });
+  }, timeoutMs);
   if (res.status === 429) throw new AppError(429, 'AI rate limit reached.', 'AI_RATE_LIMIT');
   if (!res.ok) throw new AppError(502, `AI provider returned ${res.status}`, 'AI_PROVIDER_ERROR');
   const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
