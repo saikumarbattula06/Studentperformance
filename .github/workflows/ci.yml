@@ -2,9 +2,9 @@ name: EduIntelligence AI CI
 
 on:
   push:
-    branches: [master, main, 'dev/**']
+    branches: [main, master, 'dev/**', 'convert/**']
   pull_request:
-    branches: [master, main]
+    branches: [main, master]
 
 jobs:
   verify:
@@ -15,18 +15,8 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install server dependencies
-        working-directory: server
+      - name: Install dependencies
         run: npm ci
 
-      - name: Generate Prisma client & typecheck server
-        working-directory: server
-        run: npx prisma generate && npm run typecheck
-
-      - name: Install client dependencies
-        working-directory: client
-        run: npm ci
-
-      - name: Typecheck & build client
-        working-directory: client
-        run: npm run typecheck && npm run build
+      - name: Generate Prisma client, typecheck & build Next.js
+        run: npx prisma generate && npm run typecheck && npm run build

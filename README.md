@@ -41,43 +41,44 @@ An enterprise-grade, database-driven Learning Management System (LMS) and perfor
 - **Database**: Neon PostgreSQL (PG 18) + Prisma ORM (`6.x`)
 - **AI Providers**: Google Gemini, OpenAI, Groq (configurable via `AI_PROVIDER` + graceful extractive/deterministic fallback when no API key is configured)
 - **Testing**: Node.js native test runner (`tsx --test --test-concurrency=1`)
-- **Deployment**: Vercel (`client/`) + Render (`server/`) + Neon PostgreSQL (`production` & `development` branches)
+- **Deployment**: Single unified Vercel project (Next.js 15) + Neon PostgreSQL (`production` & `development` branches)
 
 ---
 
 ## System Architecture
 
+Unified **single-project Next.js 15 full-stack application** — App Router UI (`src/app/`) + REST API (`src/pages/api/[...path].ts` hosting the modular `src/server/` router tree on Node.js runtime) + Neon PostgreSQL via Prisma ORM.
+
 ```mermaid
 flowchart LR
-  U["Browser (Admin / Instructor / Student)"] --> FE["Next.js 15 Frontend (Vercel)"]
-  FE -->|"/api/* rewrite (HttpOnly JWT Cookie)"| BE["Express 4 REST API (Render)"]
-  BE --> DB[("Neon PostgreSQL (Prisma ORM)")]
-  BE --> FS["Uploaded Documents Storage"]
-  BE --> AI["AI Providers (Gemini / OpenAI / Groq)"]
+  U["Browser (Admin / Instructor / Student)"] --> NX["Next.js 15 Full-Stack App (Vercel)"]
+  NX --> UI["App Router UI (src/app/)"]
+  NX --> API["API Catch-All (src/pages/api/[...path].ts -> src/server/)"]
+  API --> DB[("Neon PostgreSQL (Prisma ORM)")]
+  API --> FS["Document Storage (/tmp/uploads or S3/Neon Object Storage)"]
+  API --> AI["AI Providers (Gemini / OpenAI / Groq)"]
 ```
 
 ---
 
 ## Local Setup
 
-1. **Install dependencies**:
+1. **Install dependencies** (single command!):
    ```bash
-   npm install --prefix server
-   npm install --prefix client
+   npm install
    ```
 2. **Configure environment variables**:
-   - Copy [.env.example](.env.example) values into `server/.env` and `client/.env.local`.
+   - Copy [.env.example](.env.example) values into `.env.local` at the project root.
    - Always point `DATABASE_URL` and `DATABASE_URL_UNPOOLED` to a **development** Neon branch during dev/testing.
-3. **Run Prisma migrations (using unpooled URL) & seed demo data**:
+3. **Generate Prisma client, run migrations (using unpooled URL), and seed demo data**:
    ```bash
-   cd server
-   npx prisma migrate deploy
+   npm run prisma:generate
+   npm run prisma:deploy
    npm run prisma:seed
    ```
-4. **Start backend & frontend**:
+4. **Start the unified Next.js server** (both UI and `/api/*` on one port!):
    ```bash
-   npm run dev --prefix server   # http://localhost:4000
-   npm run dev --prefix client   # http://localhost:3000
+   npm run dev   # http://localhost:3000
    ```
 
 ---
@@ -107,20 +108,18 @@ Core route modules: `/api/auth`, `/api/admin`, `/api/institutions`, `/api/instru
 ## Testing
 
 ```bash
-npm run typecheck --prefix server
-npm run typecheck --prefix client
-npm run build --prefix client
-npm test --prefix server   # Sequential integration tests against dev DB
+npm run typecheck
+npm run build
+npm test   # Sequential integration tests against dev DB
 ```
 
 ---
 
 ## Deployment Guide
 
-- **Database**: Maintain separate Neon `production` and `development` branches. Take a manual snapshot before applying migrations (`npx prisma migrate deploy` over the direct/unpooled URL).
-- **Backend (Render)**: Deploy using [render.yaml](render.yaml). Set `COOKIE_SECURE=true`, `CLIENT_URL`, strong `JWT_SECRET` (32+ chars), `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, and optional `AI_API_KEY`.
-- **Frontend (Vercel)**: Deploy `client/` with [client/vercel.json](client/vercel.json) and `API_URL` pointing to the Render service URL.
-- **CI**: [.github/workflows/ci.yml](.github/workflows/ci.yml) runs Prisma generation, typechecks, and Next.js production build on every push/PR.
+- **Single Vercel Deployment**: Deploy the repo root directly to **Vercel** using [vercel.json](vercel.json). Set `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `JWT_SECRET` (32+ chars), `COOKIE_SECURE=true`, and optional `AI_API_KEY` / `AI_PROVIDER` / `AI_MODEL` in Vercel Environment Variables. No separate Render backend is required!
+- **Database**: Maintain separate Neon `production` and `development` branches. Take a manual snapshot before applying migrations (`npm run prisma:deploy` over the direct/unpooled URL).
+- **CI**: [.github/workflows/ci.yml](.github/workflows/ci.yml) runs Prisma generation, TypeScript typecheck, and Next.js production build on every push/PR.
 
 ---
 
@@ -156,6 +155,6 @@ npm test --prefix server   # Sequential integration tests against dev DB
 
 ## Known Limitations
 
-- Document storage defaults to persistent local disk (`server/uploads/`); configure an S3/Neon Object Storage adapter for ephemeral multi-replica containers.
+- Document storage defaults to persistent local disk (`uploads/`); configure an S3/Neon Object Storage adapter for serverless production deployments.
 - RAG search uses zero-extension sparse TF cosine + keyword hybrid retrieval inside PostgreSQL JSONB; projects with massive corpora can add `pgvector` or Lakebase Search.
 - AI features gracefully degrade to deterministic extractive/rule-based fallbacks when `AI_API_KEY` is omitted so evaluators can test every workflow without supplying personal API keys.

@@ -1,0 +1,53 @@
+import { NextResponse } from 'next/server';
+
+export async function GET() {
+  return NextResponse.json({
+    openapi: '3.0.3',
+    info: {
+      title: 'EduIntelligence AI API',
+      version: '2.1.0',
+      description:
+        'Enterprise AI-powered Learning Management System & Student Performance Analytics Platform API (Next.js App Router migration in progress).',
+    },
+    servers: [{ url: '/api' }],
+    paths: {
+      '/health': { get: { summary: 'Database & service health check (native Next.js Route Handler)' } },
+      '/auth/login': { post: { summary: 'Authenticate with email/password and optional expectedRole' } },
+      '/auth/signup': { post: { summary: 'Create a STUDENT account' } },
+      '/auth/logout-all': { post: { summary: 'Revoke all JWT sessions via tokenVersion' } },
+      '/admin/reports': { get: { summary: 'Admin JSON reports (courses, students, assessments, topics)' } },
+      '/admin/reports/export': { get: { summary: 'Admin CSV report download (formula-safe)' } },
+      '/admin/reports/export-pdf': { get: { summary: 'Admin PDF report download' } },
+      '/institutions': { get: { summary: 'List institutions' }, post: { summary: 'Create institution' } },
+      '/institutions/departments': { get: { summary: 'List departments' }, post: { summary: 'Create department' } },
+      '/institutions/academic-years': { get: { summary: 'List academic years & semesters' } },
+      '/institutions/bulk-import-users': { post: { summary: 'Bulk CSV import students/instructors' } },
+      '/institutions/audit-logs': { get: { summary: 'Audit log stream' } },
+      '/question-bank/questions': { get: { summary: 'Paginated question bank' }, post: { summary: 'Create versioned question' } },
+      '/question-bank/tags': { get: { summary: 'List course tags' }, post: { summary: 'Create tag' } },
+      '/question-bank/check-duplicates': { post: { summary: 'Exact + similarity duplicate check' } },
+      '/question-bank/reuse': { post: { summary: 'Bulk reuse approved questions with immutable snapshots' } },
+      '/question-bank/random-select': { post: { summary: 'Random selection by difficulty distribution' } },
+      '/question-bank/import/validate': { post: { summary: 'Validate bulk CSV rows' } },
+      '/question-bank/import/commit': { post: { summary: 'Re-validate and commit CSV import' } },
+      '/question-bank/analytics': { get: { summary: 'Question bank analytics' } },
+      '/documents/upload': { post: { summary: 'Upload PDF/DOCX/PPTX/TXT with magic-byte verification & extraction' } },
+      '/documents/{documentId}/generate-questions': { post: { summary: 'Generate DRAFT MCQs from document' } },
+      '/questions/{questionId}/explanation/generate': { post: { summary: 'Generate DRAFT AI answer explanation' } },
+      '/questions/{questionId}/explanation/status': { patch: { summary: 'Approve/reject AI explanation' } },
+      '/practice/sessions': { post: { summary: 'Start adaptive practice session' } },
+      '/practice/sessions/{sessionId}/answer': { post: { summary: 'Submit practice answer & adapt difficulty' } },
+      '/study-plans/generate': { post: { summary: 'Generate PII-free personalized study plan' } },
+      '/analytics/at-risk': { get: { summary: 'Explainable at-risk student indicators' } },
+      '/analytics/course-comparison': { get: { summary: 'Course comparison metrics' } },
+      '/notifications': { get: { summary: 'List user notifications & unread count' } },
+      '/notifications/announcements': { get: { summary: 'List announcements' }, post: { summary: 'Post announcement' } },
+      '/achievements/me': { get: { summary: 'Student points, streak, badges, certificates' } },
+      '/achievements/leaderboard': { get: { summary: 'Privacy-safe course/global leaderboard' } },
+      '/achievements/certificates/courses/{courseId}': { post: { summary: 'Issue course completion certificate' } },
+      '/ai-assistant/conversations': { get: { summary: 'List student RAG conversations' } },
+      '/ai-assistant/ask': { post: { summary: 'Course-scoped RAG AI learning assistant' } },
+      '/ai-assistant/exam-paper': { post: { summary: 'Generate structured draft exam paper(s)' } },
+    },
+  });
+}
