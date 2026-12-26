@@ -1,0 +1,191 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  /* Arctic Teal — Light Mode */
+  :root {
+    --background: 195 33% 98%;          /* #F8FBFC */
+    --foreground: 190 53% 15%;          /* #12343B */
+
+    --card: 0 0% 100%;                  /* #FFFFFF */
+    --card-foreground: 190 53% 15%;     /* #12343B */
+
+    --popover: 0 0% 100%;               /* #FFFFFF */
+    --popover-foreground: 190 53% 15%;  /* #12343B */
+
+    --primary: 185 66% 27%;             /* #176B72 */
+    --primary-hover: 185 68% 22%;       /* #12575D */
+    --primary-foreground: 0 0% 100%;    /* #FFFFFF */
+
+    --secondary: 180 35% 94%;           /* #EAF5F5 */
+    --secondary-foreground: 190 53% 15%;/* #12343B */
+
+    --muted: 180 35% 94%;               /* #EAF5F5 */
+    --muted-foreground: 193 19% 40%;    /* #527078 */
+
+    --accent: 184 54% 52%;              /* #43BFC7 */
+    --accent-foreground: 190 53% 15%;   /* #12343B */
+
+    --destructive: 0 72% 48%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 184 26% 88%;              /* #D9E8E9 */
+    --input: 0 0% 100%;                 /* #FFFFFF */
+    --ring: 184 54% 52%;                /* #43BFC7 */
+
+    --sidebar: 0 0% 100%;               /* #FFFFFF */
+    --sidebar-foreground: 190 53% 15%;  /* #12343B */
+    --sidebar-border: 184 26% 88%;      /* #D9E8E9 */
+    --sidebar-hover: 180 33% 93%;       /* #E8F3F3 */
+
+    --surface-subtle: 180 35% 94%;      /* #EAF5F5 */
+    --surface-elevated: 0 0% 100%;      /* #FFFFFF */
+    --table-header: 180 28% 95%;        /* #EFF6F6 */
+    --hover-bg: 180 33% 93%;            /* #E8F3F3 */
+
+    --chart-1: #176B72;
+    --chart-2: #43BFC7;
+    --chart-3: #12343B;
+    --chart-4: #65D4D9;
+    --chart-5: #527078;
+  }
+
+  /* Arctic Teal — Dark Mode */
+  .dark {
+    --background: 193 51% 9%;           /* #0B1D22 */
+    --foreground: 180 35% 94%;          /* #EAF5F5 */
+
+    --card: 192 46% 15%;                /* #142F36 */
+    --card-foreground: 180 35% 94%;     /* #EAF5F5 */
+
+    --popover: 189 45% 18%;             /* #193C42 */
+    --popover-foreground: 180 35% 94%;  /* #EAF5F5 */
+
+    --primary: 184 54% 52%;             /* #43BFC7 */
+    --primary-hover: 183 59% 62%;       /* #64D1D7 */
+    --primary-foreground: 193 51% 9%;   /* #0B1D22 */
+
+    --secondary: 189 45% 18%;           /* #193C42 */
+    --secondary-foreground: 180 35% 94%;/* #EAF5F5 */
+
+    --muted: 189 45% 18%;               /* #193C42 */
+    --muted-foreground: 188 22% 72%;    /* #A8C3C7 */
+
+    --accent: 183 60% 62%;              /* #65D4D9 */
+    --accent-foreground: 193 51% 9%;    /* #0B1D22 */
+
+    --destructive: 0 65% 58%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 189 32% 24%;              /* #294A50 */
+    --input: 192 49% 12%;               /* #10282E */
+    --ring: 183 60% 62%;                /* #65D4D9 */
+
+    --sidebar: 192 49% 12%;             /* #10282E */
+    --sidebar-foreground: 180 35% 94%;  /* #EAF5F5 */
+    --sidebar-border: 189 32% 24%;      /* #294A50 */
+    --sidebar-hover: 189 42% 21%;       /* #20464D */
+
+    --surface-subtle: 189 45% 18%;      /* #193C42 */
+    --surface-elevated: 189 45% 18%;    /* #193C42 */
+    --table-header: 189 45% 18%;        /* #193C42 */
+    --hover-bg: 189 42% 21%;            /* #20464D */
+
+    --chart-1: #43BFC7;
+    --chart-2: #65D4D9;
+    --chart-3: #A8E5E8;
+    --chart-4: #176B72;
+    --chart-5: #A8C3C7;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground antialiased transition-colors duration-200;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-display tracking-tight;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-border bg-card text-card-foreground shadow-card transition-colors;
+  }
+
+  .card-hover {
+    @apply card hover:border-accent/60 hover:shadow-soft;
+  }
+
+  .glass {
+    @apply border border-border/80 bg-card/85 backdrop-blur-md;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary-hover focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-foreground transition hover:bg-surface-hover focus:outline-none focus:ring-2 focus:ring-ring/60 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm font-medium text-red-700 transition hover:bg-red-100 focus:outline-none focus:ring-2 focus:ring-red-300 disabled:cursor-not-allowed disabled:opacity-50 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70;
+  }
+
+  .input {
+    @apply w-full rounded-lg border border-border bg-input px-3.5 py-2 text-sm text-foreground placeholder:text-muted-foreground/75 transition focus:border-accent focus:outline-none focus:ring-2 focus:ring-ring/25 disabled:cursor-not-allowed disabled:bg-surface-subtle disabled:opacity-70;
+  }
+
+  .label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted-foreground;
+  }
+
+  .table-head {
+    @apply bg-surface-table text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground;
+  }
+
+  .text-gradient {
+    @apply bg-gradient-to-r from-[#176B72] to-[#43BFC7] bg-clip-text text-transparent dark:from-[#43BFC7] dark:to-[#A8E5E8];
+  }
+}
+
+/* Crisp chart legibility in Dark Mode */
+.dark .recharts-cartesian-axis-tick-value,
+.dark .recharts-legend-item-text,
+.dark .recharts-text {
+  fill: #a8c3c7 !important;
+  color: #a8c3c7 !important;
+}
+
+.dark .recharts-default-tooltip {
+  background-color: #193c42 !important;
+  border-color: #294a50 !important;
+  color: #eaf5f5 !important;
+  border-radius: 0.5rem !important;
+}
+
+.dark .recharts-tooltip-label,
+.dark .recharts-tooltip-item {
+  color: #eaf5f5 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
